@@ -13,7 +13,7 @@ import { isInside, parseQbitIni } from '../../src/main/videos/qbit'
 import { applyRename, planRename, undoRename } from '../../src/main/videos/rename'
 import { fileKey, scanRoot, type ScanOptions, type ScanRoot } from '../../src/main/videos/scan'
 import { MediaQueue, parseDuration, parseProbe } from '../../src/main/videos/thumbs'
-import { buildPlaylist, exeOfCommand, playlistName, writePlaylist } from '../../src/main/videos/playlist'
+import { buildPlaylist, playlistName, writePlaylist } from '../../src/main/videos/playlist'
 import { SaveWatcher, videoSignature } from '../../src/main/videos/watch'
 import { cleanTmp, tmpDir } from './tmp'
 import { makeCatalog, makeService, touch, WORKS } from './videoFixture'
@@ -312,11 +312,9 @@ describe('이어서 재생 (재생목록)', () => {
     expect(text.split('\r\n')).toEqual(['#EXTM3U', '#EXTINF:7200,SSIS-001 · 첫 작품', 'E:/a/SSIS-001.mp4', '#EXTINF:-1,clip name', 'E:/b/clip.mkv', ''])
   })
 
-  it('파일 이름·플레이어 명령 줄', () => {
+  it('재생목록 파일 이름', () => {
     expect(playlistName('내 영상: 새로 들어온 것?')).toBe('내 영상 새로 들어온 것')
     expect(playlistName('  ')).toBe('재생목록')
-    expect(exeOfCommand('"C:/Program Files/DAUM/PotPlayer/PotPlayer64.exe" "%1"')).toBe('C:/Program Files/DAUM/PotPlayer/PotPlayer64.exe')
-    expect(exeOfCommand('C:/x/player.exe %1')).toBe('C:/x/player.exe')
   })
 
   it('UTF-8(BOM)으로 쓰고 30개만 남긴다', () => {

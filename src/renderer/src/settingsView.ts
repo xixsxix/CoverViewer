@@ -3,7 +3,7 @@ import { FEATURES } from '@shared/edition'
 /** 설정의 구역 이름과 관련 낱말. 화면·API 없이 찾기 결과와 순서를 정한다. */
 const ALL_SECTIONS = [
   { id: 'data', title: '작품 데이터', keywords: '덤프 업데이트 새 데이터 확인 파일 가져오기 다시 받기' },
-  { id: 'videos', title: '내 영상 폴더', keywords: '폴더 추가 빼기 PotPlayer 재생 기록 읽기 재생 뒤 평점 qBittorrent 파일 확인 토렌트 한 번 더 묻기' },
+  { id: 'videos', title: '내 영상 폴더', keywords: '폴더 추가 빼기 PotPlayer 실행 파일 플레이어 팟플레이어 재생 기록 읽기 재생 뒤 평점 qBittorrent 파일 확인 토렌트 한 번 더 묻기' },
   { id: 'torrents', title: '받은 토렌트', keywords: 'torrent 폴더 다시 읽기 해제 취향 반영 다운로드' },
   { id: 'subtitles', title: '자막 만들기', keywords: 'AutoSubtitle 자동 자막 폴더 대기열 GPU' },
   { id: 'display', title: '화면', keywords: '표지 표시 앞표지 전체 표지 카드 크기 한 쪽에 보일 수 제목 한국어 일본어 영어 배우 감독 장르 이름 한글' },

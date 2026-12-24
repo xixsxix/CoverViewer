@@ -77,6 +77,8 @@ export interface Settings {
   torrentTaste: boolean
   /** PotPlayer에서 바로 연 재생을 PotPlayer의 재생 위치 기억 목록(레지스트리, 읽기만)에서 읽기. 끄면 읽지 않고 이미 가져온 기록(potplayer.json)은 그대로 둔다 */
   potplayerRead: boolean
+  /** PotPlayer 실행 파일 전체 경로 (비우면 표준 설치 위치에서 자동 탐지) */
+  potplayerPath: string
   /** 앱에서 단일 파일을 재생하고 창으로 돌아오면 평점을 묻는다 (기본 켬) */
   ratingAfterPlay: boolean
   /** qBittorrent 저장 폴더 파일의 추가 확인 (기본 켬). 원래 작업 확인과 안전 검사는 유지한다 */

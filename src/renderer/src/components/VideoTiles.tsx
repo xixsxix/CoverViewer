@@ -252,7 +252,7 @@ export function VideoTiles({ active }: { active: boolean }) {
         <button
           className="btn small"
           disabled={!playable.length}
-          title={`지금 목록을 이 순서대로 재생목록으로 만들어 기본 플레이어로 엽니다 (연결된 드라이브의 파일만${playable.length > PLAYLIST_MAX ? `, 앞의 ${PLAYLIST_MAX.toLocaleString()}개` : ''})`}
+          title={`지금 목록을 이 순서대로 재생목록으로 만들어 PotPlayer로 엽니다 (연결된 드라이브의 파일만${playable.length > PLAYLIST_MAX ? `, 앞의 ${PLAYLIST_MAX.toLocaleString()}개` : ''})`}
           onClick={() =>
             void playAll(
               playable.slice(0, PLAYLIST_MAX).map((f) => f.id),

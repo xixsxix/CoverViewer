@@ -289,6 +289,20 @@ function VideoRootsSection() {
         </div>
       </div>
       <div className="row">
+        <label>PotPlayer 실행 파일</label>
+        <div className="row-value column grow">
+          <input
+            key={s.potplayerPath}
+            className="grow-input"
+            defaultValue={s.potplayerPath}
+            placeholder="비우면 표준 설치 위치에서 자동으로 찾기"
+            onBlur={(e) => e.target.value.trim() !== s.potplayerPath && set({ potplayerPath: e.target.value.trim() })}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+          />
+          <span className="muted small">내 영상·최근 영상·재생목록은 항상 PotPlayer로 엽니다. Windows 기본 앱은 바꾸지 않습니다.</span>
+        </div>
+      </div>
+      <div className="row">
         <label>PotPlayer 재생 기록</label>
         <label className="check">
           <input type="checkbox" checked={s.potplayerRead} onChange={(e) => set({ potplayerRead: e.target.checked })} />

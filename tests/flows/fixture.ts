@@ -52,6 +52,7 @@ export function fixture(run: string, libraryChanged: (code: string, entry: Libra
     torrentDir: '',
     torrentTaste: false,
     potplayerRead: false,
+    potplayerPath: '',
     ratingAfterPlay: true,
     qbitConfirm: true,
     autoSubtitleDir: path.join(run, 'no-subtitle-tool'),

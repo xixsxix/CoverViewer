@@ -1,6 +1,4 @@
-// "내 영상" IPC. 재생은 기본 플레이어(윈도우 연결 프로그램)로 연다.
-import fs from 'node:fs'
-import path from 'node:path'
+// "내 영상" IPC. 일반 재생은 Windows 연결 프로그램과 무관하게 PotPlayer로 연다.
 import { dialog, shell, type BrowserWindow } from 'electron'
 import { FEATURES } from '@shared/edition'
 import { IPC } from '@shared/ipc'
@@ -10,29 +8,17 @@ import { codeNameRequestFrom, codeNameTargetFrom } from '../videos/codeNames'
 import { findHfr, playHfr } from '../videos/hfr'
 import { moveRequestFrom, textArg } from '../videos/move'
 import { openPlaylist } from '../videos/playlist'
+import { openInPotPlayer } from '../videos/potplayerPlayback'
 import { THUMB_PICKS } from '../videos/thumbs'
 import type { VideoService } from '../videos/service'
 import { trashRequestFrom } from '../videos/trash'
 import { strList } from './args'
 import { sendTo, type Handlers } from './register'
 
-/** 기본 플레이어로 연다. DVD(IFO)를 열 프로그램이 없으면 첫 VOB, 그것도 안 되면 폴더를 연다. */
-async function openVideo(file: string): Promise<void> {
-  const err = await shell.openPath(file)
-  if (!err) return
-  if (/\.ifo$/i.test(file)) {
-    const dir = path.dirname(file)
-    const vob = fs.readdirSync(dir).find((n) => /^VTS_\d\d_1\.VOB$/i.test(n))
-    if (vob && !(await shell.openPath(path.join(dir, vob)))) return
-    shell.showItemInFolder(file)
-    return
-  }
-  throw new Error(err)
-}
-
 /** playlistDir: CoverViewer\data\videos\playlists, hfrDir: CoverViewer\tools\hfr (고프레임 재생 도구) */
-export function videoHandlers(svc: VideoService, win: () => BrowserWindow | null, playlistDir: string, hfrDir: string): Handlers<VideosApi> {
+export function videoHandlers(svc: VideoService, win: () => BrowserWindow | null, playlistDir: string, hfrDir: string, potplayerPath: () => string): Handlers<VideosApi> {
   const send = sendTo(win)
+  const openVideo = (file: string) => openInPotPlayer(file, potplayerPath())
   return {
     list: () => svc.listing(),
     rescan: (rootId) => svc.scan(rootId ? [String(rootId)] : undefined),
@@ -69,11 +55,11 @@ export function videoHandlers(svc: VideoService, win: () => BrowserWindow | null
     },
     revealRecent: (record) => shell.showItemInFolder(svc.recentFile(record).path),
     played: () => svc.playedMap(),
-    // 이어서 재생: 재생목록을 써서 기본 플레이어로 연다 (연결된 드라이브의 파일만)
+    // 이어서 재생: 재생목록을 써서 PotPlayer로 연다 (연결된 드라이브의 파일만)
     playlist: async (fileIds, name) => {
       const { entries, skipped } = svc.playlistEntries(strList(fileIds, 5000))
       if (!entries.length) throw new Error('재생할 수 있는 파일이 없습니다 (드라이브가 연결돼 있는지 확인)')
-      const file = await openPlaylist(playlistDir, String(name ?? '재생목록'), entries, (p) => shell.openPath(p))
+      const file = await openPlaylist(playlistDir, String(name ?? '재생목록'), entries, openVideo)
       svc.recordPlaylist(String(name ?? '재생목록').slice(0, 200), entries.length)
       return { count: entries.length, skipped, file }
     },

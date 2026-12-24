@@ -1,6 +1,4 @@
-// 이어서 재생: 재생목록(.m3u8, UTF-8)을 data\videos\playlists에 쓰고 영상과 같은 기본 플레이어(PotPlayer 등)로 연다.
-// 플레이어 설정은 따로 두지 않는다: .mp4를 여는 프로그램을 윈도우 연결에서 읽어 그대로 쓴다.
-import { execFile, spawn } from 'node:child_process'
+// 이어서 재생: 재생목록(.m3u8, UTF-8)을 data\videos\playlists에 쓰고 같은 PotPlayer 실행 경로로 연다.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -54,58 +52,9 @@ function prune(dir: string, keep: number): void {
   }
 }
 
-function regQuery(key: string, value?: string): Promise<string | null> {
-  return new Promise((resolve) => {
-    const args = ['query', key, ...(value ? ['/v', value] : ['/ve'])]
-    execFile('reg', args, { windowsHide: true, timeout: 5000 }, (err, out) => {
-      if (err) return resolve(null)
-      const line = String(out)
-        .split(/\r?\n/)
-        .find((l) => /REG_(EXPAND_)?SZ/.test(l))
-      resolve(line ? line.replace(/^.*?REG_(?:EXPAND_)?SZ\s+/, '').trim() : null)
-    })
-  })
-}
-
-/** 명령 줄에서 실행 파일 경로: "C:\...\PotPlayer64.exe" "%1" → C:\...\PotPlayer64.exe */
-export function exeOfCommand(command: string): string | null {
-  const m = /^\s*"([^"]+)"/.exec(command) ?? /^\s*(\S+\.exe)/i.exec(command)
-  return m ? m[1] : null
-}
-
-/** .mp4를 여는 프로그램 (윈도우 연결). 못 찾으면 null */
-export async function videoPlayer(): Promise<string | null> {
-  for (const ext of ['.mp4', '.mkv']) {
-    const progId = await regQuery(`HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\${ext}\\UserChoice`, 'ProgId')
-    const ids = [progId, await regQuery(`HKCR\\${ext}`)].filter((x): x is string => !!x)
-    for (const id of ids) {
-      const command = await regQuery(`HKCR\\${id}\\shell\\open\\command`)
-      const exe = command ? exeOfCommand(command) : null
-      if (exe && /\.exe$/i.test(exe) && fs.existsSync(exe)) return exe
-    }
-  }
-  return null
-}
-
-/** .m3u8을 여는 프로그램이 따로 정해져 있는지 */
-async function hasM3u8Association(): Promise<boolean> {
-  return !!((await regQuery('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\.m3u8\\UserChoice', 'ProgId')) || (await regQuery('HKCR\\.m3u8')))
-}
-
-/**
- * 재생목록을 연다: 영상을 여는 플레이어가 있으면 그것으로 (.m3u8),
- * 없으면 .m3u8 연결 프로그램, 그것도 없으면 .m3u로 다시 써서 윈도우가 정한 프로그램으로.
- */
-export async function openPlaylist(dir: string, name: string, entries: PlaylistEntry[], openPath: (p: string) => Promise<string>): Promise<string> {
-  const player = await videoPlayer()
-  if (player) {
-    const file = writePlaylist(dir, name, entries)
-    spawn(player, [file], { detached: true, stdio: 'ignore', windowsHide: false }).unref()
-    return file
-  }
-  const ext = (await hasM3u8Association()) ? '.m3u8' : '.m3u'
-  const file = writePlaylist(dir, name, entries, ext)
-  const err = await openPath(file)
-  if (err) throw new Error(`재생목록을 열 프로그램이 없습니다: ${err}`)
+/** 단일 영상과 같은 플레이어 콜백으로 열고, 실행 실패는 호출자에게 전달한다. */
+export async function openPlaylist(dir: string, name: string, entries: PlaylistEntry[], open: (p: string) => Promise<void>): Promise<string> {
+  const file = writePlaylist(dir, name, entries)
+  await open(file)
   return file
 }

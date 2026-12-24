@@ -579,6 +579,8 @@ describe('레지스트리 읽기 (가짜 reg.exe)', () => {
     expect(store.get().since).toBe(T0 + 1)
 
     expect(defaultSettings('x').potplayerRead).toBe(true)
+    expect(sanitizeSettings({}, defaultSettings('x')).potplayerPath).toBe('')
+    expect(sanitizeSettings({ potplayerPath: ' D:/Apps/PotPlayerMini64.exe ' }, defaultSettings('x')).potplayerPath).toBe('D:/Apps/PotPlayerMini64.exe')
     expect(sanitizeSettings({ potplayerRead: false }, defaultSettings('x')).potplayerRead).toBe(false)
     expect(sanitizeSettings({ potplayerRead: 'no' }, defaultSettings('x')).potplayerRead).toBe(true)
   })

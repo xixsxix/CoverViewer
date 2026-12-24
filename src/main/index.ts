@@ -402,7 +402,10 @@ function main(): void {
       qbitConfirm: () => settings.get().qbitConfirm,
       reportOperation: (entry) => recordOperation(operations, { ...entry, target: 'works' }),
     })
-    registerHandlers<VideosApi>(videoChannels, loggedVideoHandlers(videoHandlers(videos, getWin, path.join(userData, DATA.playlistsDir), path.join(toolsDir, 'hfr')), operations))
+    registerHandlers<VideosApi>(
+      videoChannels,
+      loggedVideoHandlers(videoHandlers(videos, getWin, path.join(userData, DATA.playlistsDir), path.join(toolsDir, 'hfr'), () => settings.get().potplayerPath), operations),
+    )
     videos.init()
     // 읽지 못한 기록(데이터 폴더 + 직접 고친 번역 제목의 사본 + 내 영상)은 기본값으로 돌고 그 파일은 쓰지 않는다 (진짜 기록을 덮어쓰지 않게). 로그와 화면 알림 둘 다에 남긴다.
     // 팔로우·내 영상까지 다 열린 뒤에 모은다 (일찍 모으면 나중에 여는 기록의 실패를 놓친다)

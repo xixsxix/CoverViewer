@@ -485,7 +485,7 @@ function ViewerInner({ items, index, back, paging }: { items: WorkSummary[]; ind
             </div>
           )}
           {owned.get(item.code)?.online && (
-            <button className="btn small own-play" title={`${playback.title}\n기본 플레이어로 열기 (P)`} onClick={() => void playWork(item.code)}>
+            <button className="btn small own-play" title={`${playback.title}\nPotPlayer로 열기 (P)`} onClick={() => void playWork(item.code)}>
               <Icon name="play" size={15} fill /> <span className="own-play-label">{playback.text}</span>
             </button>
           )}

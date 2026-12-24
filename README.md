@@ -39,6 +39,12 @@ npm run dist                            # dist\win-unpacked\CoverViewer.exe
 - `src/shared`: 양쪽이 같이 쓰는 타입·규칙. IPC 채널은 `src/shared/ipc.ts`의 표 하나에만 있습니다.
 - `tests/unit`: 단위 시험 (vitest), `tests/flows`: 가짜 IPC로 실제 화면을 띄우는 흐름 시험 (`npm run test:flows`)
 
+## PotPlayer 전용 로컬 재생
+
+이 포크에서는 단일 영상, 작품의 분할 영상, 최근 영상 및 재생목록을 PotPlayer로 직접 엽니다. Windows 기본 앱이나 파일 연결을 바꾸거나 읽지 않습니다.
+
+설정 → 내 영상 폴더 → PotPlayer 실행 파일을 비우면 일반 설치 위치에서 자동으로 찾습니다. 포터블 또는 다른 위치에 설치했다면 `PotPlayerMini64.exe` 등의 전체 경로를 입력하고 Enter를 누르세요. 지정한 파일이 없거나 실행에 실패하면 오류를 표시하며 다른 플레이어로 넘어가지 않습니다. 음성 인식·번역 설정은 PotPlayer에서 관리합니다. 기존 PotPlayer 재생 기록 연동은 그대로 유지됩니다.
+
 ## 인터넷 요청
 
 | 요청                     | 언제                                                        | 몇 번                             |
