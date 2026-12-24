@@ -53,11 +53,15 @@ node scripts/start-local.mjs "C:\CoverViewer\tools"
 
 스크립트의 체크 모드와 무결성 검사 테스트: `node --test tests/tools/setup-local-tools.test.mjs`.
 
-## Windows 검증용 자동 빌드
+## 로컬 배포 (GitHub 릴리스 및 자동 패키징 사용 안 함)
 
-- GitHub Actions의 **Windows preview**는 `develop` 커밋 또는 Run workflow 수동 요청으로 실행된다. 수동 실행도 `develop`을 빌드한다.
-- 기본 브랜치 `main`에는 수동 실행을 등록하기 위한 동일한 워크플로만 추가했다. 앱 소스는 원본 안정 기준을 유지한다.
-- Windows에서 Node 24와 Electron 실행 파일을 준비하여 타입 검사·린트·포맷·전체 단위 테스트·로컬 도구 테스트를 각각 실행한다. 테스트 실패를 숨기지 않는다.
-- 타입 검사가 성공하면 검증용 프로그램을 패키징한다. 검사 결과가 모두 성공하지 않아도 검증으로 한정해 아티팩트를 만들 수 있으며, 결과는 실행 요약과 `PREVIEW-STATUS.txt`에 그대로 기록한다.
-- Actions 실행의 **Artifacts**에서 `CoverViewer-Windows-x64-preview-<commit>`를 받고 새 폴더에 푼다. 아티팩트는 14일 보관되며 정식 릴리스가 아니다. 기존 데이터, 다운로드, FFmpeg·llama 및 GGUF는 묶지 않는다. 기존 설치 폴더를 덮어쓰지 않는다.
-- 포크의 Actions가 비활성화되어 있다면 GitHub Actions 탭에서 한 번 활성화하고 Run workflow를 실행한다.
+- 소스 관리와 차후 수정은 GitHub의 `develop` 브랜치로 유지한다. GitHub Actions 자동 패키징 워크플로는 제거했다. 정식 GitHub 릴리스는 만들지 않는다.
+- 기존 포터블 설치본의 `resources/app/out` 구조와 기반 버전이 일치하는지 확인한 뒤 이 디렉터리만 교체한다. 설치본의 Electron 실행 파일·도구·설정·사용자 기록은 보존한다.
+- 설치본에 이미 작품 DB나 DB 복구 파일이 있으면 그대로 둔다. 없고 개발본의 완료된 카탈로그가 있으면 무결성 검사 후 복사한다. DB 외 사용자 기록은 합치거나 덮어쓰지 않는다.
+- 기존 앱과 개발 앱을 먼저 종료한다. 타입 검사와 관련 단위 시험, 로컬 빌드가 성공한 뒤 적용하며 이전 앱 번들은 설치 폴더의 `local-backup`에 남긴다.
+
+```powershell
+node scripts/deploy-local.mjs "C:\CoverViewer"
+```
+
+기존 판의 Windows 자동 업데이트 시험은 실패 이력이 있다. 공개판에서는 해당 기능이 비활성화되어 있다. 로컬 배포는 전체 시험 결과를 성공으로 간주하지 않으며 위의 관련 검증을 명시적으로 수행한다. 이전 자동 빌드의 아티팩트는 정식 릴리스가 아니며 로컬 배포에 사용하지 않는다.

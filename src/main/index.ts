@@ -391,7 +391,9 @@ function main(): void {
       emitMoveProgress: (p) => send(IPC.videos.onMoveProgress, p),
       thumbHash,
       // 자막 만들기: AutoSubtitle 폴더(설정이 비면 CoverViewer 폴더 옆 AutoSubtitle_v3). 대기열에 넣으면 번역 서버를 끄고 쉰다 (작업이 끝나면 이어서)
-      autoSubtitle: FEATURES.subtitles ? { dir: () => autoSubtitleDirFor(settings.get().autoSubtitleDir, userData), onQueued: () => translate?.holdForSubtitles() } : undefined,
+      autoSubtitle: FEATURES.subtitles
+        ? { dir: () => autoSubtitleDirFor(settings.get().autoSubtitleDir, userData), onQueued: () => translate?.holdForSubtitles() }
+        : undefined,
       // PotPlayer에서 바로 연 재생: PotPlayer의 재생 위치 기억 목록(레지스트리)을 읽기만 한다 (소유자 허용 2026-10-12)
       potplayer: readRememberFiles,
       startupNotices: notices,
