@@ -9,7 +9,7 @@ import { codePaging } from '../viewerPaging'
 import { fileRating } from '@shared/rating'
 export function ActorLibrary({ active }: { active: boolean }) {
   const { listing } = useVideos()
-  const { settings, catalog } = useApp()
+  const { settings, catalog, names } = useApp()
   const { push } = useRouter()
   const [groups, setGroups] = useState<ActorGroup[]>([])
   const [query, setQuery] = useState('')
@@ -41,7 +41,7 @@ export function ActorLibrary({ active }: { active: boolean }) {
     return () => {
       live = false
     }
-  }, [membership, active, catalog?.ready, catalog?.importedAt])
+  }, [membership, active, catalog?.ready, catalog?.importedAt, names])
   const files = useMemo(() => new Map((listing?.files ?? []).map((f) => [f.id, f])), [listing?.files])
   const actors = useMemo(
     () =>
@@ -59,8 +59,8 @@ export function ActorLibrary({ active }: { active: boolean }) {
             rating: own.length ? own.reduce((n, f) => n + fileRating(f), 0) / own.length : 0,
           }
         })
-        .filter((g) => g.name.toLowerCase().includes(query.toLowerCase()))
-        .sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name, 'ja') : sort === 'size' ? b.size - a.size : sort === 'rating' ? b.rating - a.rating : b.count - a.count)),
+        .filter((g) => [g.name, g.originalName ?? ''].some((n) => n.toLowerCase().includes(query.toLowerCase())))
+        .sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name, 'ko') : sort === 'size' ? b.size - a.size : sort === 'rating' ? b.rating - a.rating : b.count - a.count)),
     [groups, files, query, sort],
   )
   const actor = actors.find((a) => a.id === selected)
@@ -106,6 +106,7 @@ export function ActorLibrary({ active }: { active: boolean }) {
               }}
             >
               <strong>{a.name}</strong>
+              {a.originalName && a.originalName !== a.name && <span className="muted small">{a.originalName}</span>}
               <span className="muted small">
                 {a.count}작품 · {a.own.length}파일 · {formatBytes(a.size)}
               </span>

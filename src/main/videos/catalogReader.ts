@@ -3,6 +3,8 @@
 import { DatabaseSync, type StatementSync } from 'node:sqlite'
 import type { VideoFile } from '@shared/videoTypes'
 import { CodeAliases } from '../catalog/codeAliases'
+import type { NameOverrides } from '@shared/types'
+import { actorNameIndex, type ActorName } from './actorNames'
 
 /** 작품 데이터 파일의 지금 상태 (CatalogService) */
 export interface CatalogFile {
@@ -28,7 +30,7 @@ export class CatalogReader implements CatalogLookup {
   private cast: StatementSync
   private prefixes = new Map<string, boolean>()
 
-  constructor(file: string) {
+  constructor(private readonly file: string) {
     this.db = new DatabaseSync(file, { readOnly: true })
     this.aliases = new CodeAliases(this.db)
     this.byCode = this.db.prepare('SELECT id, title_ja AS title FROM work WHERE code = ?')
@@ -57,16 +59,17 @@ export class CatalogReader implements CatalogLookup {
     return rows.flatMap((r) => [r.romaji, r.kanji].filter((s): s is string => !!s))
   }
 
-  people(id: number): { id: number; name: string }[] {
-    const rows = this.db
-      .prepare('SELECT a.id, a.romaji, a.kanji, a.kana FROM work_actress wa JOIN actress a ON a.id = wa.actress_id WHERE wa.work_id = ? ORDER BY wa.ord')
-      .all(id) as { id: number; romaji: string | null; kanji: string | null; kana: string | null }[]
-    return rows.map((r) => ({ id: Number(r.id), name: (r.kanji || r.romaji || r.kana || '').trim() }))
+  private actorIndex?: ReturnType<typeof actorNameIndex>
+  private getActorIndex(overrides: NameOverrides) {
+    return (this.actorIndex ??= actorNameIndex(this.db, this.file, overrides))
   }
-  ambiguousName(name: string): boolean {
-    return (
-      Number((this.db.prepare("SELECT COUNT(*) AS n FROM actress WHERE COALESCE(NULLIF(kanji,''),NULLIF(romaji,''),kana) = ? COLLATE NOCASE").get(name) as { n: number }).n) > 1
-    )
+  people(id: number, overrides: NameOverrides = {}): ActorName[] {
+    const index = this.getActorIndex(overrides)
+    const rows = this.db.prepare('SELECT actress_id FROM work_actress WHERE work_id = ? ORDER BY ord').all(id) as { actress_id: number }[]
+    return rows.map((r) => index.people.get(Number(r.actress_id)) ?? { id: Number(r.actress_id), originalName: '', koreanName: null })
+  }
+  ambiguousName(name: string, overrides: NameOverrides = {}): boolean {
+    return this.getActorIndex(overrides).duplicateNames.has(name)
   }
   close(): void {
     try {

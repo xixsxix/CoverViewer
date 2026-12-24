@@ -375,6 +375,7 @@ function main(): void {
       dir: path.join(userData, DATA.videosDir),
       toolsDir,
       catalog,
+      nameOverrides: () => names.get(),
       createWorker: () => createVideoWorker({}),
       emitListing: (l) => {
         // 검색 워커가 먼저 알아야 화면이 목록을 받고 다시 검색할 때 맞는 결과가 나온다

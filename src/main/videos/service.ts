@@ -106,6 +106,7 @@ export interface VideoServiceDeps {
   dir: string
   toolsDir: string
   catalog: CatalogFile
+  nameOverrides?: () => import('@shared/types').NameOverrides
   createWorker: () => Worker
   emitListing: (l: VideoListing) => void
   emitStatus: (s: VideoStatus) => void
@@ -294,7 +295,14 @@ export class VideoService {
       emitAdded: deps.emitAdded,
       watchDelays: deps.watchDelays,
     })
-    this.ctx = { store: this.store, media: this.media, scanner: this.scanner, catalog: deps.catalog, changed: () => this.changed() }
+    this.ctx = {
+      store: this.store,
+      media: this.media,
+      scanner: this.scanner,
+      catalog: deps.catalog,
+      nameOverrides: () => deps.nameOverrides?.() ?? {},
+      changed: () => this.changed(),
+    }
     this.ratingQueue = new RatingQueue(this.ctx, {
       assertFree: () => assertFilesFree('rating'),
       qbit: () => this.qbit(),

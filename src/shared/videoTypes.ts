@@ -192,6 +192,7 @@ export interface OrganizePreview {
 export interface ActorGroup {
   id: number
   name: string
+  originalName?: string
   ids: string[]
 }
 export interface VideoOptions {

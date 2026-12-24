@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileRating, ratingParts, splitExt, stripRating } from '@shared/rating'
 import { MAX_MOVE, type ActorGroup, type OrganizeOptions, type OrganizePreview, type VideoFile } from '@shared/videoTypes'
+import { koreanFolderName } from './actorNames'
 import { openCatalogReader } from './catalogReader'
 import { codeName, midMark, nameParts, otherCodes, sameCodeAgain } from './codeName'
 import type { VideoCtx } from './context'
@@ -46,26 +47,28 @@ export function actorGroups(ctx: VideoCtx): ActorGroup[] {
   if (!reader) return []
   try {
     const groups = new Map<number, ActorGroup>()
+    const overrides = ctx.nameOverrides?.() ?? {}
     const cache = new Map<string, ReturnType<typeof reader.people>>()
     for (const file of Object.values(ctx.store.index.get()).flat()) {
       if (file.kind !== 'catalog' || !file.code) continue
       let people = cache.get(file.code)
       if (!people) {
         const work = reader.work(file.code)
-        people = work ? reader.people(work.id) : []
+        people = work ? reader.people(work.id, overrides) : []
         cache.set(file.code, people)
       }
       for (const person of people) {
-        if (!person.name) continue
+        const name = person.koreanName || person.originalName
+        if (!name) continue
         let g = groups.get(person.id)
         if (!g) {
-          g = { ...person, ids: [] }
+          g = { id: person.id, name, originalName: person.originalName, ids: [] }
           groups.set(person.id, g)
         }
         g.ids.push(file.id)
       }
     }
-    return [...groups.values()].sort((a, b) => b.ids.length - a.ids.length || a.name.localeCompare(b.name, 'ja'))
+    return [...groups.values()].sort((a, b) => b.ids.length - a.ids.length || a.name.localeCompare(b.name, 'ko'))
   } finally {
     reader.close()
   }
@@ -91,6 +94,7 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
     rows: OrganizePreview['rows'] = [],
     items: Item[] = []
   const homes = { ...ctx.store.state.get().organizeHomes }
+  const overrides = ctx.nameOverrides?.() ?? {}
   const cache = new Map<string, ReturnType<typeof reader.people>>()
   let remaining = 0
   try {
@@ -129,16 +133,33 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
         let people = cache.get(f.code)
         if (!people) {
           const work = reader.work(f.code)
-          people = work ? reader.people(work.id) : []
+          people = work ? reader.people(work.id, overrides) : []
           cache.set(f.code, people)
         }
         const actors = [...new Map(people.map((p) => [p.id, p])).values()]
-        if (!actors.length || actors.some((p) => !p.name)) throw new Error('출연자 DB 정보 없음')
-        let folder = actors.length === 1 ? safeName(actors[0].name) : '다수 출연 작품'
+        if (!actors.length || actors.some((p) => !p.originalName && !p.koreanName)) throw new Error('출연자 DB 정보 없음')
+        if (actors.some((p) => !p.koreanName)) throw new Error('한글 배우 이름을 확인할 수 없습니다 (배우 이름 수정 후 다시 계획하세요)')
+        let folder = actors.length === 1 ? safeName(actors[0].koreanName!) : '다수 출연 작품'
+        let singleName = actors[0].koreanName!
         const homeKey = JSON.stringify([o.targetRoot, target.rel, actors[0].id])
         if (actors.length === 1) {
-          if (reader.ambiguousName(actors[0].name)) folder = safeName(folder + ' [' + actors[0].id + ']')
-          folder = homes[homeKey] || folder
+          if (reader.ambiguousName(singleName, overrides) || folder === '다수 출연 작품') folder = safeName(folder + ' [' + actors[0].id + ']')
+          const previous = homes[homeKey]
+          if (previous) {
+            if (previous !== safeName(previous)) throw new Error('저장된 배우 폴더 이름이 올바르지 않습니다')
+            const oldName = koreanFolderName(previous.replace(/ \[\d+\]$/, ''))
+            if (oldName) {
+              // 정리된 한글 폴더 ID는 이후 표기 수정과 무관하게 유지한다.
+              folder = previous
+              singleName = oldName
+            } else {
+              // 이전 판의 일본어 폴더를 묵시적으로 옮기거나 나누지 않는다.
+              const old = path.join(target.abs, previous)
+              const st = fs.lstatSync(old, { throwIfNoEntry: false })
+              if (st && (!st.isDirectory() || st.isSymbolicLink() || fs.readdirSync(old).length))
+                throw new Error('기존 일본어 배우 폴더가 있어 보류합니다 (옮긴 기록을 되돌린 뒤 다시 정리하세요)')
+            }
+          }
           // 저장된 ID별 폴더는 같은 부모의 직접 하위 폴더에서만 사용한다.
           if (folder !== safeName(folder)) throw new Error('저장된 배우 폴더 이름이 올바르지 않습니다')
           const occupied = Object.entries(homes).some(
@@ -151,9 +172,9 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
         const label =
           actors
             .slice(0, 2)
-            .map((p) => p.name)
+            .map((p) => p.koreanName!)
             .join(' & ') + (actors.length > 2 ? ' 외 ' + (actors.length - 2) + '명' : '')
-        const name = o.rename ? organizedName(f, label) : f.name
+        const name = o.rename ? organizedName(f, actors.length === 1 ? singleName : label) : f.name
         row.to = path.join(place.abs, name)
         const ownPass = { ...pass, seen: new Map(pass.seen) }
         const item = planFile(ctx, f.id, place, env, ownPass, null, name)

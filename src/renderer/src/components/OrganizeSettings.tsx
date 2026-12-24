@@ -45,7 +45,9 @@ export function OrganizeSettings() {
   return (
     <section className="card-box organize-settings">
       <h3>배우별 영상 정리</h3>
-      <p className="muted small">작품 DB의 배우 ID와 이름으로 폴더를 만들고 영상을 정리합니다. 자동 정리는 켠 뒤 새로 감지한 영상만 대상으로 합니다.</p>
+      <p className="muted small">
+        작품 DB의 배우 ID와 한글 이름으로 폴더를 만들고 영상을 정리합니다. 직접 고친 한글 이름을 우선합니다. 자동 정리는 켠 뒤 새로 감지한 영상만 대상으로 합니다.
+      </p>
       <div className="organize-grid">
         <label>
           원본 영상 폴더
@@ -75,13 +77,13 @@ export function OrganizeSettings() {
         </label>
         <label>
           정리 대상 하위 경로
-          <input disabled={busy} value={options.targetDir} placeholder="예: 배우별 정리" onChange={(e) => update({ targetDir: e.target.value })} />
+          <input disabled={busy} value={options.targetDir} placeholder="예: 배우별" onChange={(e) => update({ targetDir: e.target.value })} />
         </label>
       </div>
       <div className="row-value">
         <label className="check">
-          <input disabled={busy} type="checkbox" checked={options.rename} onChange={(e) => update({ rename: e.target.checked })} /> 파일명도 품번 - 배우명으로 정리 (평점·분할·판본
-          보존)
+          <input disabled={busy} type="checkbox" checked={options.rename} onChange={(e) => update({ rename: e.target.checked })} /> 파일명도 품번 - 한글 배우명으로 정리
+          (평점·분할·판본 보존)
         </label>
         <label className="check">
           <input disabled={busy} type="checkbox" checked={options.cross} onChange={(e) => update({ cross: e.target.checked })} /> 다른 드라이브 이동 허용 (검증 후 원본 삭제)
@@ -91,8 +93,8 @@ export function OrganizeSettings() {
         </label>
       </div>
       <p className="muted small">
-        다수 출연은 별도 폴더로 정리합니다. 다운로드 중인 파일, qBittorrent 저장 폴더, 품번·배우 불명, 이름 충돌은 건너뜁니다. 자막 이름도 함께 변경하며 옮긴 기록에서 되돌릴 수
-        있습니다.
+        다수 출연은 별도 폴더로 정리합니다. 다운로드 중인 파일, qBittorrent 저장 폴더, 품번·배우 불명, 한글 이름 확인 불가, 기존 일본어 배우 폴더, 이름 충돌은 건너뜁니다. 자막
+        이름도 함께 변경하며 옮긴 기록에서 되돌릴 수 있습니다.
       </p>
       <div className="filterbar">
         <button

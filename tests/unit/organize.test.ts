@@ -11,7 +11,9 @@ const configure = (t: Setup, patch: Partial<typeof DEFAULT_ORGANIZE> = {}) =>
   t.svc.setOptions({ organize: { ...DEFAULT_ORGANIZE, sourceRoot: 'r1', sourceDir: 'in', targetRoot: 'r1', targetDir: 'sorted', ...patch } })
 function cast(t: Setup) {
   const db = new DatabaseSync(path.join(t.dir, 'catalog.db'))
-  db.exec("INSERT INTO actress(id,kanji,romaji) VALUES(10,'試験花子','Hanako Test'),(20,'試験太郎','Taro Test'); INSERT INTO work_actress VALUES(1,10,0),(2,10,0),(2,20,1)")
+  db.exec(
+    "INSERT INTO actress(id,kanji,kana,romaji) VALUES(10,'山田花子','やまだはなこ','Hanako Yamada'),(20,'田中太郎','たなかたろう','Taro Tanaka'); INSERT INTO work_actress VALUES(1,10,0),(2,10,0),(2,20,1)",
+  )
   db.close()
 }
 describe('배우별 정리', () => {
@@ -25,15 +27,18 @@ describe('배우별 정리', () => {
     try {
       cast(t)
       configure(t)
-      expect(t.svc.actorGroups()).toEqual([expect.objectContaining({ id: 10, name: '試験花子', ids: expect.any(Array) }), expect.objectContaining({ id: 20, name: '試験太郎' })])
+      expect(t.svc.actorGroups()).toEqual([
+        expect.objectContaining({ id: 10, name: '야마다 하나코', ids: expect.any(Array) }),
+        expect.objectContaining({ id: 20, name: '타나카 타로' }),
+      ])
       const p = t.svc.organizePreview()
       expect(p.rows).toHaveLength(3)
       expect(p.count, p.rows.map((r) => JSON.stringify(r)).join('\n')).toBe(2)
       const r = await t.svc.organizeRun(p.token)
       expect(r.moved, r.failed.map((f) => f.reason).join(';')).toBe(2)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 4K - 試験花子 ㅁㅁ.mp4'))).toBe(true)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 4K - 試験花子 ㅁㅁ.ko.srt'))).toBe(true)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '다수 출연 작품', 'SSIS-002 - 試験花子 & 試験太郎.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 4K - 야마다 하나코 ㅁㅁ.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 4K - 야마다 하나코 ㅁㅁ.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '다수 출연 작품', 'SSIS-002 - 야마다 하나코 & 타나카 타로.mp4'))).toBe(true)
       expect(fs.existsSync(path.join(t.lib, 'in', 'ABP-721.mp4'))).toBe(true)
       expect((await t.svc.undoMove(r.batch!)).moved).toBe(2)
       expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001 4K ㅁㅁ.mp4'))).toBe(true)
@@ -45,13 +50,13 @@ describe('배우별 정리', () => {
   it('같은 이름 충돌 및 미리 보기 이후 변경 거절', async () => {
     const t = await setup('organize-conflict', (a) => {
       touch(a, 'in/SSIS-001.mp4')
-      touch(a, 'sorted/試験花子/SSIS-001 - 試験花子.mp4')
+      touch(a, 'sorted/야마다 하나코/SSIS-001 - 야마다 하나코.mp4')
     })
     try {
       cast(t)
       configure(t)
       expect(t.svc.organizePreview().count).toBe(0)
-      fs.unlinkSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 - 試験花子.mp4'))
+      fs.unlinkSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.mp4'))
       const p = t.svc.organizePreview()
       expect(p.count).toBe(1)
       touch(t.lib, 'in/SSIS-001.mp4', 9)
@@ -80,7 +85,7 @@ describe('배우별 정리', () => {
       expect(p.count).toBe(1)
       const r = await t.svc.organizeRun(p.token)
       expect(r).toMatchObject({ moved: 1, copied: 1, failed: [] })
-      expect(fs.existsSync(path.join(t.lib2, 'sorted', '試験花子', 'SSIS-001 - 試験花子.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib2, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
       expect((await t.svc.undoMove(r.batch!)).moved).toBe(1)
       expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001.ko.srt'))).toBe(true)
     } finally {
@@ -132,7 +137,7 @@ describe('배우별 정리', () => {
       configure(t)
       expect((await t.svc.organizeRun(t.svc.organizePreview().token)).moved).toBe(1)
       const db = new DatabaseSync(path.join(t.dir, 'catalog.db'))
-      db.exec("UPDATE actress SET kanji='別名' WHERE id=10")
+      db.exec("UPDATE actress SET kanji='佐藤花子', kana='さとうはなこ', romaji='Hanako Sato' WHERE id=10")
       db.close()
       touch(t.lib, 'in/IPX-997.mp4')
       const db2 = new DatabaseSync(path.join(t.dir, 'catalog.db'))
@@ -140,7 +145,7 @@ describe('배우별 정리', () => {
       db2.close()
       await t.svc.scan()
       expect((await t.svc.organizeRun(t.svc.organizePreview().token)).moved).toBe(1)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'IPX-997 - 別名.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'IPX-997 - 야마다 하나코.mp4'))).toBe(true)
     } finally {
       await t.close()
     }
@@ -168,7 +173,7 @@ describe('배우별 정리', () => {
       spy.mockRestore()
       await t.close()
       t = await reopen(t)
-      expect(fs.existsSync(path.join(t.lib2, 'sorted', '試験花子', 'SSIS-001 - 試験花子.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib2, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
       expect(t.svc.moveJournal()).toBeNull()
     } finally {
       vi.restoreAllMocks()
@@ -195,7 +200,7 @@ describe('배우별 정리', () => {
       await t.close()
       t = await reopen(t)
       expect(t.svc.moveJournal()).toBeNull()
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 - 試験花子.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
       expect((await t.svc.undoMove(r.batch!)).moved).toBe(1)
       expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001.ko.srt'))).toBe(true)
     } finally {
@@ -203,4 +208,80 @@ describe('배우별 정리', () => {
       await t.close()
     }
   }, 30000)
+  it('한글 이름 직접 수정 우선, 수정 전 미리 보기의 토큰 거절, 한글이 없는 이름은 원본 보존', async () => {
+    const t = await setup('organize-ko-override', (a) => {
+      touch(a, 'in/SSIS-001.mp4')
+      touch(a, 'in/ABP-721.mp4')
+    })
+    try {
+      cast(t)
+      const db = new DatabaseSync(path.join(t.dir, 'catalog.db'))
+      db.exec("INSERT INTO actress(id,kanji) VALUES(30,'未知名'); INSERT INTO work_actress VALUES(4,30,0)")
+      db.close()
+      let overrides: Record<string, string> = {}
+      t.svc['deps'].nameOverrides = () => overrides
+      configure(t)
+      const original = t.svc.organizePreview()
+      expect(original.count).toBe(1)
+      expect(original.rows.find((r) => r.from.includes('ABP-721'))?.reason).toContain('한글 배우 이름')
+      overrides = { 'actress:10': '사용자 이름' }
+      await expect(t.svc.organizeRun(original.token)).rejects.toThrow(/미리/)
+      expect(t.svc.actorGroups().find((g) => g.id === 10)).toMatchObject({ name: '사용자 이름', originalName: '山田花子' })
+      const preview = t.svc.organizePreview()
+      expect(preview.count).toBe(1)
+      expect((await t.svc.organizeRun(preview.token)).moved).toBe(1)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '사용자 이름', 'SSIS-001 - 사용자 이름.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'ABP-721.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('동일 한글 이름의 배우는 DB 전체에서 ID로 구분한다', async () => {
+    const t = await setup('organize-ko-homonym', (a) => {
+      touch(a, 'in/SSIS-001.mp4')
+      touch(a, 'in/IPX-997.mp4')
+    })
+    try {
+      cast(t)
+      const db = new DatabaseSync(path.join(t.dir, 'catalog.db'))
+      db.exec("INSERT INTO actress(id,kanji,kana,romaji) VALUES(30,'山田華子','やまだはなこ','Hanako Yamada'); INSERT INTO work_actress VALUES(3,30,0)")
+      db.close()
+      configure(t)
+      const p = t.svc.organizePreview()
+      expect(p.count).toBe(2)
+      expect((await t.svc.organizeRun(p.token)).moved).toBe(2)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코 [30]', 'IPX-997 - 야마다 하나코.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('기존 일본어 폴더의 영상은 그대로 보관하며 빈 폴더 기록은 한글로 바꾼다', async () => {
+    const oldKey = JSON.stringify(['r1', 'sorted', 10])
+    const t = await setup(
+      'organize-ko-legacy',
+      (a) => {
+        touch(a, 'in/SSIS-001.mp4')
+        touch(a, 'sorted/山田花子/IPX-997.mp4')
+      },
+      { state: { organizeHomes: { [oldKey]: '山田花子' } } },
+    )
+    try {
+      cast(t)
+      configure(t)
+      const blocked = t.svc.organizePreview()
+      expect(blocked.count).toBe(0)
+      expect(blocked.rows[0].reason).toContain('기존 일본어 배우 폴더')
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '山田花子', 'IPX-997.mp4'))).toBe(true)
+      // 사용자가 기존 이동을 되돌려 해당 폴더가 비었을 때를 모사한다.
+      fs.renameSync(path.join(t.lib, 'sorted', '山田花子', 'IPX-997.mp4'), path.join(t.lib, 'IPX-997.mp4'))
+      const p = t.svc.organizePreview()
+      expect(p.count).toBe(1)
+      expect((await t.svc.organizeRun(p.token)).moved).toBe(1)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'IPX-997.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
 })
