@@ -284,4 +284,56 @@ describe('배우별 정리', () => {
       await t.close()
     }
   })
+  it('원본과 정리 대상이 같은 드라이브 최상위면 바로 아래 파일만 정리하고 기존 폴더는 그대로 둔다', async () => {
+    const t = await setup('organize-root-direct', (a) => {
+      touch(a, 'SSIS-001.mp4')
+      touch(a, 'SSIS-001.ko.srt')
+      touch(a, '야마다 하나코/IPX-997.mp4')
+      touch(a, '기타 폴더/SSIS-002.mp4')
+    })
+    try {
+      cast(t)
+      configure(t, { sourceDir: '', targetDir: '' })
+      const p = t.svc.organizePreview()
+      expect(p.count).toBe(1)
+      expect(p.rows).toHaveLength(1)
+      expect(p.rows[0].to).toBe(path.join(t.lib, '야마다 하나코', 'SSIS-001 - 야마다 하나코.mp4'))
+      const r = await t.svc.organizeRun(p.token)
+      expect(r.moved).toBe(1)
+      expect(fs.existsSync(path.join(t.lib, '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '야마다 하나코', 'IPX-997.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '기타 폴더', 'SSIS-002.mp4'))).toBe(true)
+      expect(t.svc.organizePreview().count).toBe(0)
+      expect((await t.svc.undoMove(r.batch!)).moved).toBe(1)
+      expect(fs.existsSync(path.join(t.lib, 'SSIS-001.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'SSIS-001.ko.srt'))).toBe(true)
+      expect(() => configure(t, { sourceDir: '기타 폴더', targetDir: '' })).toThrow(/상위 폴더/)
+    } finally {
+      await t.close()
+    }
+  })
+  it('같은 폴더 자동 정리: 새로운 직접 파일만 이동하며 하위 폴더·되돌린 파일은 다시 이동하지 않는다', async () => {
+    const t = await setup('organize-root-auto', (a) => touch(a, 'SSIS-001.mp4'))
+    try {
+      cast(t)
+      configure(t, { sourceDir: '', targetDir: '', enabled: true })
+      await t.svc['organizeTick']()
+      expect(t.svc.moves()).toHaveLength(0)
+      touch(t.lib, 'SSIS-002.mp4')
+      touch(t.lib, '다른 폴더/SSIS-001 4K.mp4')
+      await t.svc.scan()
+      await t.svc['organizeTick']()
+      expect(t.svc.moves()).toHaveLength(1)
+      const m = t.svc.moves()[0]
+      expect(fs.existsSync(path.join(t.lib, '다수 출연 작품', 'SSIS-002 - 야마다 하나코 & 타나카 타로.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '다른 폴더', 'SSIS-001 4K.mp4'))).toBe(true)
+      expect((await t.svc.undoMove(m.batch)).moved).toBe(1)
+      await t.svc.scan()
+      await t.svc['organizeTick']()
+      expect(t.svc.moves()).toHaveLength(1)
+      expect(fs.existsSync(path.join(t.lib, 'SSIS-002.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
 })

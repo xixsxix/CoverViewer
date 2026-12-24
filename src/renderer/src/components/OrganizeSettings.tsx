@@ -77,7 +77,7 @@ export function OrganizeSettings() {
         </label>
         <label>
           정리 대상 하위 경로
-          <input disabled={busy} value={options.targetDir} placeholder="예: 배우별" onChange={(e) => update({ targetDir: e.target.value })} />
+          <input disabled={busy} value={options.targetDir} placeholder="비우면 등록 폴더 바로 아래" onChange={(e) => update({ targetDir: e.target.value })} />
         </label>
       </div>
       <div className="row-value">
@@ -93,8 +93,8 @@ export function OrganizeSettings() {
         </label>
       </div>
       <p className="muted small">
-        다수 출연은 별도 폴더로 정리합니다. 다운로드 중인 파일, qBittorrent 저장 폴더, 품번·배우 불명, 한글 이름 확인 불가, 기존 일본어 배우 폴더, 이름 충돌은 건너뜁니다. 자막
-        이름도 함께 변경하며 옮긴 기록에서 되돌릴 수 있습니다.
+        원본과 정리 대상이 같으면 그 폴더 바로 아래 영상만 이동하므로 기존 하위 폴더는 건드리지 않습니다. 다수 출연은 별도 폴더로 정리합니다. 다운로드 중인 파일, qBittorrent 저장
+        폴더, 품번·배우 불명, 한글 이름 확인 불가, 기존 일본어 배우 폴더, 이름 충돌은 건너뜁니다. 자막 이름도 함께 변경하며 옮긴 기록에서 되돌릴 수 있습니다.
       </p>
       <div className="filterbar">
         <button

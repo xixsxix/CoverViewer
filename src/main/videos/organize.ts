@@ -80,13 +80,17 @@ export function locations(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv) {
   const source = resolveTarget(ctx, o.sourceRoot, o.sourceDir, q.temp)
   const target = resolveTarget(ctx, o.targetRoot, o.targetDir, q.temp)
   if (source.create) throw new Error('원본 폴더가 없습니다')
-  if (within(source.abs, target.abs)) throw new Error('정리 대상은 원본과 같거나 원본의 상위 폴더일 수 없습니다')
+  // 같은 폴더에서 직접 받은 영상만 배우 하위 폴더로 보낼 수 있다.
+  // 원본의 상위 폴더는 여전히 거절 (기존 정리·미정리 폴더가 뒤섞이지 않도록).
+  const sameFolder = sameFile(source.abs, target.abs)
+  if (sameFolder && source.root.id !== target.root.id) throw new Error('같은 경로는 같은 등록 영상 폴더를 선택하세요')
+  if (!sameFolder && within(source.abs, target.abs)) throw new Error('정리 대상은 원본의 상위 폴더일 수 없습니다')
   if (target.notes.some((n) => n.includes('품번 없는 폴더'))) throw new Error('품번 없는 폴더에는 정리하지 않습니다')
-  return { source, target, q }
+  return { source, target, q, sameFolder }
 }
 
 export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, automatic = false): { preview: OrganizePreview; items: Item[]; homes: Record<string, string> } {
-  const { source, target, q } = locations(ctx, o, env)
+  const { source, target, q, sameFolder } = locations(ctx, o, env)
   if (ctx.catalog.busy) throw new Error('작품 데이터를 갱신 중입니다')
   const reader = openCatalogReader(ctx.catalog)
   if (!reader) throw new Error('작품 데이터를 먼저 받아 주세요')
@@ -105,7 +109,11 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
         .map((m) => m.from.join('|').toLowerCase()),
     )
     const saved = saveChecker(q)
-    const files = (ctx.store.index.get()[o.sourceRoot] ?? []).filter((f) => within(path.join(source.base, f.rel), source.abs) && !within(path.join(source.base, f.rel), target.abs))
+    const files = (ctx.store.index.get()[o.sourceRoot] ?? []).filter((f) => {
+      const abs = path.join(source.base, f.rel)
+      // 같은 경로: 바로 아래 파일만. 이미 만들어 둔 배우 폴더/다른 하위 폴더는 일절 건드리지 않는다.
+      return sameFolder ? sameFile(path.dirname(abs), source.abs) : within(abs, source.abs) && !within(abs, target.abs)
+    })
     for (const f of files) {
       if (automatic && (!(f.firstSeen && f.firstSeen >= o.since) || undone.has([f.root, f.rel].join('|').toLowerCase()) || ctx.store.state.get().organizeUndo?.includes(f.id)))
         continue
