@@ -52,3 +52,12 @@ node scripts/start-local.mjs "C:\CoverViewer\tools"
 설치에는 약 5.4GB 다운로드와 추가 압축 해제 공간이 필요하다. 이미 설치한 FFmpeg는 내려받지 않는다. 실제 Windows GPU 추론 및 영상 썸네일은 아직 실기기 검증이 필요하다.
 
 스크립트의 체크 모드와 무결성 검사 테스트: `node --test tests/tools/setup-local-tools.test.mjs`.
+
+## Windows 검증용 자동 빌드
+
+- GitHub Actions의 **Windows preview**는 `develop` 커밋 또는 Run workflow 수동 요청으로 실행된다. 수동 실행도 `develop`을 빌드한다.
+- 기본 브랜치 `main`에는 수동 실행을 등록하기 위한 동일한 워크플로만 추가했다. 앱 소스는 원본 안정 기준을 유지한다.
+- Windows에서 Node 24와 Electron 실행 파일을 준비하여 타입 검사·린트·포맷·전체 단위 테스트·로컬 도구 테스트를 각각 실행한다. 테스트 실패를 숨기지 않는다.
+- 타입 검사가 성공하면 검증용 프로그램을 패키징한다. 검사 결과가 모두 성공하지 않아도 검증으로 한정해 아티팩트를 만들 수 있으며, 결과는 실행 요약과 `PREVIEW-STATUS.txt`에 그대로 기록한다.
+- Actions 실행의 **Artifacts**에서 `CoverViewer-Windows-x64-preview-<commit>`를 받고 새 폴더에 푼다. 아티팩트는 14일 보관되며 정식 릴리스가 아니다. 기존 데이터, 다운로드, FFmpeg·llama 및 GGUF는 묶지 않는다. 기존 설치 폴더를 덮어쓰지 않는다.
+- 포크의 Actions가 비활성화되어 있다면 GitHub Actions 탭에서 한 번 활성화하고 Run workflow를 실행한다.
