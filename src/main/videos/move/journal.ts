@@ -9,7 +9,7 @@ import { volumeOf } from '../drives'
 import { relDir } from '../scan'
 import type { StrandedCopy } from '../store'
 import { savePending } from '../pending'
-import { copySub, DISCARD_HINT, errorText, realMoveFs, record, removeTemp, setPending, stemOf, TEMP_RE, tempName } from './common'
+import { copySub, DISCARD_HINT, errorText, realMoveFs, record, removeTemp, setPending, stemOf, movedSubtitleName, TEMP_RE, tempName } from './common'
 import { checkSubFile, recoverSubtitles } from './subtitles'
 
 /** 경로 조각 없는 파일 이름 */
@@ -25,7 +25,7 @@ function journalProblem(p: PendingMove): string | null {
   const e = p.entry as Partial<MoveEntry> | undefined
   if (!e || typeof e !== 'object' || !rootPair(e.from) || !rootPair(e.to)) return '원래 자리·옮길 곳'
   const name = path.basename(e.to[1])
-  if (path.basename(e.from[1]) !== name) return '파일 이름'
+  if (path.basename(e.from[1]) !== name && (e.renamed !== true || path.extname(e.from[1]).toLowerCase() !== path.extname(name).toLowerCase())) return '파일 이름'
   if (!Array.isArray(p.subs)) return '자막'
   if (p.visible !== undefined && (p.step !== 'delete' || !plainName(p.visible) || p.visible === p.temp)) return '되찾을 영상 이름'
   const tag = p.temp ? /\.cv-([0-9a-f]{6})\.tmp$/.exec(p.temp)?.[1] : null
@@ -34,11 +34,25 @@ function journalProblem(p: PendingMove): string | null {
   } else if (typeof p.temp !== 'string' || !TEMP_RE.test(p.temp) || p.temp !== tempName(name, tag ?? '')) return '임시 이름'
   for (const s of p.subs) {
     if (!Array.isArray(s) || !plainName(s[0]) || (s[2] !== undefined && typeof s[2] !== 'boolean')) return '자막 이름'
-    if (p.step === 'rename' ? s[1] !== null : s[1] !== tempName(s[0], tag ?? '')) return '자막 임시 이름'
+    let targetName: string
+    try {
+      targetName = movedSubtitleName(s[0], path.basename(e.from[1]), name)
+    } catch {
+      return '자막 이름'
+    }
+    if (!plainName(targetName) || (p.step === 'rename' ? s[1] !== null : s[1] !== tempName(targetName, tag ?? ''))) return '자막 임시 이름'
+  }
+  const identity = (v: unknown) =>
+    !!v && typeof v === 'object' && ['dev', 'ino', 'birthtimeNs', 'mtimeNs'].every((k) => /^\d{1,40}$/.test(String((v as Record<string, unknown>)[k])))
+  if (e.sourceIdentity !== undefined && !identity(e.sourceIdentity)) return '원본 파일 표시'
+  if (p.renameIdentities !== undefined) {
+    if (p.step !== 'rename' || !p.renameIdentities || typeof p.renameIdentities !== 'object' || Object.keys(p.renameIdentities).length !== p.subs.length) return '자막 파일 표시'
+    for (const [n] of p.subs) {
+      const i = p.renameIdentities[n]
+      if (!i || !identity(i.identity) || !Number.isSafeInteger(i.size) || i.size < 0) return '자막 파일 표시'
+    }
   }
   if (p.subStates !== undefined) {
-    const identity = (v: unknown) =>
-      !!v && typeof v === 'object' && ['dev', 'ino', 'birthtimeNs', 'mtimeNs'].every((k) => /^\d{1,40}$/.test(String((v as Record<string, unknown>)[k])))
     if (p.step !== 'delete' || !['delete', 'finish', 'done'].includes(p.videoStep ?? '') || !identity(p.videoIdentity)) return '영상 진행 단계'
     if (!p.subStates || typeof p.subStates !== 'object' || Object.keys(p.subStates).length !== p.subs.length) return '자막 진행 단계'
     for (const [name] of p.subs) {
@@ -111,7 +125,10 @@ function journalPaths(ctx: VideoCtx, p: PendingMove): { destDir: string; temp: s
   return {
     destDir,
     temp: p.temp ? path.join(destDir, p.temp) : null,
-    subs: p.subs.map(([n, t]) => ({ dest: path.join(destDir, n), temp: t ? path.join(destDir, t) : null })),
+    subs: p.subs.map(([n, t]) => ({
+      dest: path.join(destDir, movedSubtitleName(n, path.basename(p.entry.from[1]), path.basename(toRel))),
+      temp: t ? path.join(destDir, t) : null,
+    })),
   }
 }
 
@@ -163,8 +180,9 @@ function allTrackedAbsent(ctx: VideoCtx, p: PendingMove): boolean {
   const subs = new Set([...p.entry.subs, ...p.subs.map(([n]) => n)])
   for (const n of subs) {
     if (!plainName(n)) throw new Error('기록의 자막 이름이 올바르지 않습니다')
-    files.push([fromRoot, path.join(fromDir, n)], [toRoot, path.join(toDir, n)])
-    if (p.visible) files.push([toRoot, path.join(toDir, subName(n, stemOf(path.basename(toRel)), stemOf(p.visible)))])
+    const destName = movedSubtitleName(n, path.basename(fromRel), path.basename(toRel))
+    files.push([fromRoot, path.join(fromDir, n)], [toRoot, path.join(toDir, destName)])
+    if (p.visible) files.push([toRoot, path.join(toDir, subName(destName, stemOf(path.basename(toRel)), stemOf(p.visible)))])
   }
   for (const [, temp] of p.subs) if (temp) files.push([toRoot, path.join(toDir, temp)])
   return pathsAbsent(ctx, files)
@@ -322,7 +340,7 @@ export function discardJournal(ctx: VideoCtx, log?: (line: string) => void, allo
         dir: relDir(p.entry.to[1]),
         name: path.basename(p.entry.to[1]),
         temp: p.temp,
-        subs: p.subs.map(([n, t]): [string, string | null] => [n, t]),
+        subs: p.subs.map(([n, t]): [string, string | null] => [movedSubtitleName(n, path.basename(p.entry.from[1]), path.basename(p.entry.to[1])), t]),
         at: Date.now(),
         ...(p.visible ? { visible: p.visible } : {}),
       }
@@ -620,7 +638,7 @@ function keepVisible(ctx: VideoCtx, p: PendingMove): string {
     }
     // 다음 자막에 손대기 전에 끝난 자막을 뺀다. 같은 임시 이름에 새 파일이 생겨도 다시 잇지 않는다
     const current = ctx.store.state.get().pendingMove!
-    const sub = path.basename(s.dest)
+    const sub = current.subs.find(([n]) => movedSubtitleName(n, path.basename(p.entry.from[1]), name) === path.basename(s.dest))?.[0]
     setPending(ctx, {
       ...current,
       subs: current.subs.filter(([n]) => n !== sub),
@@ -663,7 +681,7 @@ function recoverPending(ctx: VideoCtx, p: PendingMove, remove: (file: string) =>
     const arrived = subs.filter((s) => {
       if (!has(s.dest)) return false
       if (!states) return true
-      const state = states[path.basename(s.dest)]
+      const state = states[path.basename(s.src)]
       if (!state || state.step !== 'done' || state.kept) return false
       try {
         checkSubFile(ctx, toRoot, path.relative(toBase, s.dest), state.copy, state.size)
@@ -674,7 +692,7 @@ function recoverPending(ctx: VideoCtx, p: PendingMove, remove: (file: string) =>
         return false
       }
     })
-    const entry = { ...p.entry, copied: p.step !== 'rename', subs: arrived.map((s) => path.basename(s.dest)) }
+    const entry = { ...p.entry, copied: p.step !== 'rename', subs: arrived.map((s) => path.basename(s.src)) }
     record(ctx, entry, p.undo, entry.subs.length)
     return done(note)
   }
@@ -697,6 +715,16 @@ function recoverPending(ctx: VideoCtx, p: PendingMove, remove: (file: string) =>
   }
 
   if (p.step === 'rename') {
+    if (p.entry.sourceIdentity) {
+      if (has(src)) checkSubFile(ctx, fromRoot, fromRel, p.entry.sourceIdentity, p.entry.size)
+      if (has(dest)) checkSubFile(ctx, toRoot, toRel, p.entry.sourceIdentity, p.entry.size)
+      for (const s of subs) {
+        const id = p.renameIdentities?.[path.basename(s.src)]
+        if (!id) throw new Error('자막 파일의 원래 표시를 확인할 수 없습니다')
+        if (has(s.src)) checkSubFile(ctx, fromRoot, path.relative(fromBase, s.src), id.identity, id.size)
+        if (has(s.dest)) checkSubFile(ctx, toRoot, path.relative(toBase, s.dest), id.identity, id.size)
+      }
+    }
     // 덮어쓰지 않는 이름 바꾸기 도중(하드 링크를 만들고 원래 이름을 지우기 전): 같은 파일의 두 이름이라 원래 이름만 지운다
     if (has(src) && has(dest) && sameInode(src, dest)) fs.unlinkSync(src)
     if (!has(src) && has(dest) && isOurs()) {
@@ -717,6 +745,9 @@ function recoverPending(ctx: VideoCtx, p: PendingMove, remove: (file: string) =>
   }
 
   const temps = [temp, ...subs.map((s) => s.temp)].filter((t): t is string => !!t)
+  if (p.entry.sourceIdentity && has(src)) {
+    checkSubFile(ctx, fromRoot, fromRel, p.entry.sourceIdentity, p.entry.size)
+  }
   if (p.step === 'copy' || has(src)) {
     // 원본이 그대로다 (복사 중이었거나 원본을 지우기 전): 앱이 만든 복사본만 지운다
     if (!has(src)) return done(`${head}. 원본이 없어 임시 복사본(${temp})을 지우지 않았습니다. 확인하세요`)

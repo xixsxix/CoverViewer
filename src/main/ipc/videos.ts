@@ -127,6 +127,9 @@ export function videoHandlers(svc: VideoService, win: () => BrowserWindow | null
     subtitleHistory: () => svc.subtitleHistory(),
     // 옮기기: 화면에서 계획을 보여 주고 한 번 더 물은 뒤에만 부른다. 옮길 곳은 등록한 영상 폴더 안만 (main이 다시 확인한다)
     // 화면이 보낸 요청은 moveRequestFrom이 다시 확인한다 (파일 수, 너무 긴 경로는 자르지 않고 거절)
+    actorGroups: () => svc.actorGroups(),
+    organizePreview: () => svc.organizePreview(),
+    organizeRun: (token) => svc.organizeRun(textArg(token, 64, '계획 번호')),
     movePlan: (req) => svc.movePlan(moveRequestFrom(req)),
     move: (req) => svc.move(moveRequestFrom(req)),
     cancelMove: () => svc.cancelMove(),

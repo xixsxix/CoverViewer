@@ -3,6 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { DedupeArchive, DedupeEntry, DirRule, MoveEntry, PendingDedupe, PendingMove, PlayEntry, RenameEntry, VideoFile, VideoOptions, VideoRootInfo } from '@shared/videoTypes'
+import { DEFAULT_ORGANIZE, type OrganizeOptions } from '@shared/videoTypes'
 import { VIDEO_FILES } from '../dataFiles'
 import { JsonStore } from '../jsonStore'
 import type { AssignedEntry } from './carry'
@@ -40,6 +41,8 @@ export interface VideoState {
   /** 손상됐거나 사용자가 자동 복구를 해제한 기록. 원문·위치는 남기되 작업을 막지 않는다 */
   dedupeArchives?: DedupeArchive[]
   /** 옮긴 기록 (최근 것 먼저, 파일마다) */
+  organizeHomes?: Record<string, string>
+  organizeUndo?: string[]
   moves: MoveEntry[]
   /** 진행 중인 옮기기 한 파일 (앱이 도중에 꺼졌으면 다음에 켤 때 마저 하거나 되돌린다, move.ts) */
   pendingMove: PendingMove | null
@@ -111,9 +114,25 @@ export interface StrandedCopy {
 /** 창으로 돌아왔을 때 다시 훑을 폴더 (기본: 30분 넘게 지난 것) */
 const DEFAULT_OPTIONS: VideoOptions = { staleRescan: true, staleMinutes: 30 }
 
+export function cleanOrganize(raw: unknown): OrganizeOptions {
+  const o = (raw && typeof raw === 'object' ? raw : {}) as Partial<OrganizeOptions>
+  const str = (v: unknown) => (typeof v === 'string' && v.length <= 1000 ? v : '')
+  return {
+    ...DEFAULT_ORGANIZE,
+    sourceRoot: str(o.sourceRoot),
+    sourceDir: str(o.sourceDir),
+    targetRoot: str(o.targetRoot),
+    targetDir: str(o.targetDir),
+    enabled: o.enabled === true,
+    rename: o.rename !== false,
+    cross: o.cross === true,
+    since: typeof o.since === 'number' && Number.isFinite(o.since) && o.since > 0 ? o.since : 0,
+  }
+}
 export function cleanOptions(o: Partial<VideoOptions> | undefined): VideoOptions {
   const minutes = Number(o?.staleMinutes)
   return {
+    ...(o?.organize ? { organize: cleanOrganize(o.organize) } : {}),
     staleRescan: typeof o?.staleRescan === 'boolean' ? o.staleRescan : DEFAULT_OPTIONS.staleRescan,
     staleMinutes: Number.isFinite(minutes) ? Math.min(24 * 60, Math.max(5, Math.round(minutes))) : DEFAULT_OPTIONS.staleMinutes,
   }
@@ -137,6 +156,10 @@ function cleanState(loaded: unknown, d: VideoState): VideoState {
           (e) => e && typeof e.id === 'string' && typeof e.token === 'string' && typeof e.note === 'string' && (e.kind === 'invalid' || e.kind === 'discarded'),
         )
       : [],
+    ...(r.organizeHomes && typeof r.organizeHomes === 'object'
+      ? { organizeHomes: Object.fromEntries(Object.entries(r.organizeHomes).filter(([k, v]) => k.length < 3000 && typeof v === 'string' && v.length <= 200)) }
+      : {}),
+    ...(Array.isArray(r.organizeUndo) ? { organizeUndo: r.organizeUndo.filter((x) => typeof x === 'string' && x.length < 100) } : {}),
     moves: Array.isArray(r.moves) ? r.moves.filter((e) => e && typeof e.id === 'string' && typeof e.batch === 'string' && Array.isArray(e.from) && Array.isArray(e.to)) : [],
     pendingMove: r.pendingMove && r.pendingMove.entry && Array.isArray(r.pendingMove.entry.from) && Array.isArray(r.pendingMove.subs) ? r.pendingMove : null,
     moveLeftovers: Array.isArray(r.moveLeftovers)

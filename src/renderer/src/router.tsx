@@ -20,8 +20,8 @@ export type SearchRoute = {
 export type LibraryTab = 'favorite' | 'interest' | 'checked' | 'note' | 'history' | 'all' | 'follow' | 'compare' | 'lists' | 'changes'
 
 /** 내 영상: 작품(표지 카드) · 폴더별 · 품번 없음 · 검수 · 중복 · 길이 검사 · 최근 재생 · 통계 · 폴더 관리 · 되돌리기 기록 · 한 편 뽑기 */
-export type VideosTab = 'works' | 'browse' | 'nocode' | 'review' | 'dups' | 'length' | 'recent' | 'subtitles' | 'stats' | 'folders' | 'undo' | 'pick'
-const VIDEO_TABS: VideosTab[] = ['works', 'browse', 'nocode', 'review', 'dups', 'length', 'recent', 'subtitles', 'stats', 'folders', 'undo', 'pick']
+export type VideosTab = 'works' | 'actors' | 'browse' | 'nocode' | 'review' | 'dups' | 'length' | 'recent' | 'subtitles' | 'stats' | 'folders' | 'undo' | 'pick'
+const VIDEO_TABS: VideosTab[] = ['works', 'actors', 'browse', 'nocode', 'review', 'dups', 'length', 'recent', 'subtitles', 'stats', 'folders', 'undo', 'pick']
 export type VideosRecord = 'rating' | 'rename' | 'dedupe'
 
 /** 추천: 새 작품(최근 발매 전부를 취향 점수로) · 내 취향(안 가진 작품) · 다시 볼 것(가진 작품) */

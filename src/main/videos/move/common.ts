@@ -88,6 +88,12 @@ export function moveError(e: unknown): string {
 export const errorText = (e: unknown) => (e instanceof Error && !(e as NodeJS.ErrnoException).code ? e.message : moveError(e))
 
 export const stemOf = (name: string) => name.replace(/\.[^.]+$/, '')
+export const movedSubtitleName = (sub: string, from: string, to: string) => {
+  const stem = stemOf(from)
+  if (from === to) return sub
+  if (!sub.toLowerCase().startsWith(stem.toLowerCase() + '.')) throw new Error('자막 이름이 영상과 맞지 않습니다')
+  return stemOf(to) + sub.slice(stem.length)
+}
 
 /** 진행 기록을 바꾸고 곧바로 디스크에 쓴다 (못 쓰면 짧게 몇 번 다시, pending.ts). 끝내 못 쓰면 앞 기록으로 두고 예외: 다음 단계로 가지 않는다 */
 export function setPending(ctx: VideoCtx, p: PendingMove | null): void {
@@ -128,6 +134,13 @@ export function record(ctx: VideoCtx, entry: MoveEntry, undo: string | null, sub
   const [toRoot, toRel] = entry.to
   const oldId = fileId(fromRoot, fromRel)
   const newId = fileId(toRoot, toRel)
+  if (entry.organized) {
+    const base = store.current.get(toRoot)
+    if (!base) throw new StopError('새 자리 드라이브가 연결돼 있지 않습니다')
+    const st = fs.lstatSync(path.join(base, toRel), { bigint: true })
+    if (!st.isFile() || st.isSymbolicLink() || !st.ino || Number(st.size) !== entry.size) throw new StopError('새 자리의 실제 영상 표시를 확인할 수 없습니다')
+    entry.destinationIdentity = { dev: st.dev.toString(), ino: st.ino.toString(), birthtimeNs: st.birthtimeNs.toString(), mtimeNs: st.mtimeNs.toString() }
+  }
   store.touch(fromRoot, toRoot)
   // 영상 정보·썸네일은 파일 번호(영상 폴더+경로)로 남아 있다
   ctx.media.rename(oldId, newId)

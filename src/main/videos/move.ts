@@ -19,9 +19,10 @@ import path from 'node:path'
 import { MAX_MOVE, type MoveEntry, type MoveProgress, type MoveRequest, type MoveResult, type PendingMove } from '@shared/videoTypes'
 import type { VideoCtx } from './context'
 import { dedupeBusy } from './dedupe'
-import { CancelledError, companions, renameNoReplace, renameSafe, retry, sameFile } from './fileOps'
+import { assertNotOpen, CancelledError, companions, renameNoReplace, renameSafe, retry, sameFile } from './fileOps'
 import { fileMark } from './rename'
 import { fileId, relDir } from './scan'
+import { isInside, saveChecker } from './qbit'
 import { trashBusy } from './trash'
 import { copySub, DISCARD_HINT, errorText, intact, moveError, record, removeTemp, RESERVE, setPending, StopError, tempName, type MoveEnv } from './move/common'
 import { discardJournal, recoverMove } from './move/journal'
@@ -93,6 +94,9 @@ export function moveFiles(ctx: VideoCtx, req: MoveRequest, env: MoveEnv): Promis
 }
 
 /** 한 번에 옮긴 묶음을 원래 폴더로 되돌린다 (같은 길: 같은 드라이브는 이름 바꾸기, 다른 드라이브는 복사·비교·원본 지우기) */
+export function moveOrganized(ctx: VideoCtx, env: MoveEnv, prepare: () => Item[]): Promise<MoveResult> {
+  return run(ctx, env, false, prepare)
+}
 export function undoMove(ctx: VideoCtx, batch: string, env: MoveEnv): Promise<MoveResult> {
   return run(ctx, env, true, () => {
     const entries = ctx.store.state.get().moves.filter((e) => e.batch === batch && !e.undone)
@@ -106,7 +110,18 @@ export function undoMove(ctx: VideoCtx, batch: string, env: MoveEnv): Promise<Mo
         const reason = err instanceof Error ? err.message : String(err)
         return { ...blankItem(e.id, path.basename(e.to[1]), null, e), size: e.size, skip: reason }
       }
-      return planFile(ctx, fileId(e.to[0], e.to[1]), target, env, pass, e)
+      const item = planFile(ctx, fileId(e.to[0], e.to[1]), target, env, pass, e)
+      if (e.organized && !item.skip) {
+        try {
+          const identity = subIdentity(item.src)
+          if (e.destinationIdentity) checkSubFile(ctx, e.to[0], e.to[1], e.destinationIdentity, e.size)
+          item.strictIdentity = identity
+          item.strictSubs = item.subs.map((s) => ({ src: s.src, size: fs.statSync(s.src).size, identity: subIdentity(s.src) }))
+        } catch (err) {
+          item.skip = errorText(err)
+        }
+      }
+      return item
     })
   })
 }
@@ -184,6 +199,11 @@ async function run(ctx: VideoCtx, env: MoveEnv, undo: boolean, prepare: () => It
         checkDrive(ctx, env, it.file!.root)
         checkDrive(ctx, env, it.target!.root.id)
         // 옮길 곳 폴더 (없으면 만든다. 되돌리기는 원래 폴더가 지워졌을 수 있다). 만든 폴더는 안쪽부터 적어 둔다
+        if (it.organized) {
+          const latest = resolveTarget(ctx, it.target!.root.id, it.target!.rel, env.qbit().temp)
+          if (!sameFile(latest.abs, it.target!.abs) || latest.notes.some((n) => n.includes('품번 없는 폴더')) || saveChecker(env.qbit())(latest.abs))
+            throw new Error('정리 대상이 바뀌었습니다')
+        }
         const first = fs.mkdirSync(it.target!.abs, { recursive: true })
         for (let d = it.target!.abs; first; d = path.dirname(d)) {
           made.push(d)
@@ -270,7 +290,15 @@ async function moveOne(
   if (fs.existsSync(it.dest) || it.subs.some((s) => fs.existsSync(s.dest))) throw new Error('옮길 곳에 같은 이름의 파일이 생겼습니다 (덮어쓰지 않습니다)')
   const st = fs.statSync(it.src)
   if (st.size !== file.size) throw new Error('파일이 바뀌었습니다 (다시 훑은 뒤 하세요)')
-  const toRel = target.rel ? path.join(target.rel, file.name) : file.name
+  if (it.strictIdentity) {
+    if (saveChecker(env.qbit())(it.src) || isInside(it.src, env.qbit().temp)) throw new Error('토렌트 보호 폴더로 바뀌었습니다')
+    checkSubFile(ctx, file.root, file.rel, it.strictIdentity, file.size)
+    assertNotOpen(it.src)
+    for (const s of it.strictSubs ?? []) checkSubFile(ctx, file.root, path.relative(ctx.store.current.get(file.root)!, s.src), s.identity, s.size)
+    resolveTarget(ctx, target.root.id, target.rel, env.qbit().temp)
+  }
+  const destName = path.basename(it.dest)
+  const toRel = target.rel ? path.join(target.rel, destName) : destName
   const { ino, dev } = fileMark(it.src)
   const entry: MoveEntry = {
     id: randomBytes(6).toString('hex'),
@@ -281,6 +309,9 @@ async function moveOne(
     to: [target.root.id, toRel],
     subs: it.subs.map((s) => path.basename(s.src)),
     copied: it.cross,
+    ...(destName !== file.name ? { renamed: true } : {}),
+    ...(it.organized ? { organized: true } : {}),
+    ...(it.strictIdentity ? { sourceIdentity: it.strictIdentity } : {}),
     size: st.size,
     mtime: Math.round(st.mtimeMs),
     ...(ino ? { ino } : {}),
@@ -289,12 +320,19 @@ async function moveOne(
   }
   const pendingBase = { entry, undo: it.undo?.id ?? null, at: Date.now() }
   const warnings: string[] = []
+  let renameUnsettled = false
   const shared = it.subs.filter((s) => s.shared).map((s) => path.basename(s.src))
   if (shared.length) warnings.push(sharedNote(file.name, shared))
 
   if (!it.cross) {
     // ---- 같은 드라이브: 덮어쓰지 않는 이름 바꾸기 (한 번에 되거나 안 된다) ----
-    setPending(ctx, { ...pendingBase, step: 'rename', temp: null, subs: it.subs.map((s) => [path.basename(s.src), null, s.shared]) })
+    setPending(ctx, {
+      ...pendingBase,
+      step: 'rename',
+      temp: null,
+      subs: it.subs.map((s) => [path.basename(s.src), null, s.shared]),
+      ...(it.strictSubs ? { renameIdentities: Object.fromEntries(it.strictSubs.map((s) => [path.basename(s.src), { size: s.size, identity: s.identity }])) } : {}),
+    })
     report('rename', 0)
     try {
       await renameSafe(it.src, it.dest, env.fs.rename)
@@ -308,10 +346,13 @@ async function moveOne(
     const moved: string[] = []
     for (const s of it.subs) {
       try {
+        const before = it.strictSubs?.find((x) => x.src === s.src)
+        if (before) checkSubFile(ctx, file.root, path.relative(ctx.store.current.get(file.root)!, s.src), before.identity, before.size)
         if (s.shared) copySub(s.src, s.dest)
         else await renameSafe(s.src, s.dest, env.fs.rename)
         moved.push(path.basename(s.src))
       } catch (e) {
+        if (it.strictSubs) renameUnsettled = true
         warnings.push(`자막 ${path.basename(s.src)}을(를) 옮기지 못해 원래 자리에 두었습니다: ${errorText(e)}`)
       }
     }
@@ -319,7 +360,7 @@ async function moveOne(
   } else entry.subs = await copyThenDelete(ctx, env, it, pendingBase, signal, report, warnings)
 
   record(ctx, entry, it.undo?.id ?? null, companions(it.dest).length)
-  if (subtitlesSettled(ctx.store.state.get().pendingMove!)) setPending(ctx, null)
+  if (!renameUnsettled && subtitlesSettled(ctx.store.state.get().pendingMove!)) setPending(ctx, null)
   if (it.cross) env.log?.(`옮김 (복사·비교 뒤 원본 지움): ${it.src} → ${it.dest}`)
   return { copied: it.cross, warnings }
 }
@@ -392,10 +433,22 @@ async function copyThenDelete(
       new StopError('비교가 끝난 복사본이 원본을 지우기 전에 없어졌거나 크기가 바뀌어 원본을 지우지 않았습니다 (원본은 그대로). 옮길 곳 드라이브와 백신을 확인하세요'),
     )
   try {
-    await retry(() => env.fs.remove(it.src), REMOVE_TRIES)
+    await retry(() => {
+      if (it.strictIdentity) {
+        try {
+          checkSubFile(ctx, it.file!.root, it.file!.rel, it.strictIdentity, it.size)
+        } catch (e) {
+          throw new StopError('원본이 바뀌어 원본과 복사본 및 진행 기록을 유지했습니다: ' + errorText(e))
+        }
+        if (saveChecker(env.qbit())(it.src) || isInside(it.src, env.qbit().temp)) throw new Error('토렌트 보호 폴더로 바뀌었습니다')
+        assertNotOpen(it.src)
+      }
+      env.fs.remove(it.src)
+    }, REMOVE_TRIES)
   } catch (e) {
     // 재생 중이거나 다른 프로그램이 쓰는 중: 복사본을 지우고 원본은 그대로 둔다.
     // 그새 원본이 없어졌으면(ENOENT) 비교가 끝난 복사본이 남은 하나이므로 지우지 않고 이어서 이름을 붙인다
+    if (e instanceof StopError) throw e
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') discard(ctx, temps, new Error(`원본을 지우지 못해 옮기지 않았습니다 (원본은 그대로): ${moveError(e)}`))
   }
   try {
@@ -454,7 +507,7 @@ async function copyThenDelete(
         renameNoReplace(from, to)
       })
       saveSubStep(ctx, name, { step: 'done' })
-      moved.push(path.basename(s.dest))
+      moved.push(path.basename(s.src))
     } catch (e) {
       warnings.push(`자막 ${path.basename(s.dest)}이(가) ${s.temp} 이름으로 남았습니다: ${errorText(e)}`)
     }

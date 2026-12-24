@@ -1,3 +1,4 @@
+import { OrganizeSettings } from './OrganizeSettings'
 // 영상 폴더 관리: 등록·다시 훑기·폴더별 규칙(품번 없는 폴더·훑지 않음)·썸네일 진행.
 import { useEffect, useState } from 'react'
 import type { DirInfo, DirRule, DriveSpace, VideoRootInfo } from '@shared/videoTypes'
@@ -180,6 +181,7 @@ export function VideoFolders() {
 
   return (
     <div className="video-folders">
+      <OrganizeSettings />
       <div className="filterbar">
         <button className="btn small primary" onClick={add}>
           <Icon name="plus" size={15} /> 영상 폴더 추가

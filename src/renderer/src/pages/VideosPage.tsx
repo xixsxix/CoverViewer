@@ -3,6 +3,7 @@ import { FEATURES } from '@shared/edition'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { isNonDmmCode } from '@shared/videoNames'
 import { useFileConfirm } from '../confirm'
+import { ActorLibrary } from '../components/ActorLibrary'
 import { CoverGrid } from '../components/CoverCard'
 import { DupList } from '../components/DupList'
 import { FolderBrowser } from '../components/FolderBrowser'
@@ -223,6 +224,7 @@ export function VideosPage({ tab, folder, recent, record, active }: { tab: Video
 
   const TABS: { tab: VideosTab; label: string; count?: number }[] = [
     { tab: 'works', label: '작품', count: works },
+    { tab: 'actors', label: '배우별' },
     { tab: 'browse', label: '폴더별' },
     { tab: 'nocode', label: '품번 없음', count: noCode },
     { tab: 'review', label: '검수', count: reviewCount },
@@ -262,6 +264,7 @@ export function VideosPage({ tab, folder, recent, record, active }: { tab: Video
         </button>
       </header>
       {tab === 'works' && <WorksTab active={active} recent={recent} />}
+      {tab === 'actors' && <ActorLibrary active={active} />}
       {tab === 'browse' && <FolderBrowser folder={folder} active={active} />}
       {tab === 'nocode' && <VideoTiles active={active} />}
       {tab === 'review' && <ReviewList active={active} record={record === 'rating' || record === 'rename' ? record : undefined} />}

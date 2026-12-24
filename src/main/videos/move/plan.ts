@@ -3,11 +3,11 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { ownSubtitles, VIDEO_EXT } from '@shared/videoNames'
-import { MAX_MOVE, type MoveEntry, type MovePlan, type MoveRequest, type VideoFile } from '@shared/videoTypes'
+import { MAX_MOVE, type MoveEntry, type MovePlan, type MoveRequest, type VideoFile, type VideoIdentity } from '@shared/videoTypes'
 import type { VideoCtx } from '../context'
 import { differsFromRecord, sameFile } from '../fileOps'
 import { isInside, saveChecker } from '../qbit'
-import { RESERVE, stemOf, type MoveEnv } from './common'
+import { RESERVE, stemOf, movedSubtitleName, type MoveEnv } from './common'
 import { resolveTarget, type Target } from './target'
 
 /** qBittorrent 저장 폴더에서 이보다 최근에 바뀐 파일은 아직 받는 중일 수 있어 옮기지 않는다 */
@@ -42,6 +42,9 @@ export interface Item {
   skip: string | null
   /** 되돌리기면 그 기록 */
   undo: MoveEntry | null
+  organized?: boolean
+  strictIdentity?: VideoIdentity
+  strictSubs?: { src: string; size: number; identity: VideoIdentity }[]
 }
 
 /** 아직 아무것도 정하지 않은 계획 하나 (planFile이 채운다. 옮길 곳을 찾지 못한 되돌리기는 까닭만 붙여 건너뛴다) */
@@ -113,7 +116,7 @@ interface PlanPass {
 export const newPass = (): PlanPass => ({ seen: new Map(), folders: new FolderIndex() })
 
 /** 파일 하나를 target으로 옮길 수 있는지 본다 */
-export function planFile(ctx: VideoCtx, id: string, target: Target, env: MoveEnv, pass: PlanPass, undo: MoveEntry | null): Item {
+export function planFile(ctx: VideoCtx, id: string, target: Target, env: MoveEnv, pass: PlanPass, undo: MoveEntry | null, newName?: string): Item {
   const { seen } = pass
   const item = blankItem(id, undo ? path.basename(undo.to[1]) : id, target, undo)
   const skip = (reason: string): Item => ({ ...item, skip: reason })
@@ -130,7 +133,8 @@ export function planFile(ctx: VideoCtx, id: string, target: Target, env: MoveEnv
   if (file.dvd) return skip('DVD 폴더는 옮기지 않습니다 (탐색기에서 폴더째 옮기세요)')
   if (!abs) return skip(`${root.label}이(가) 연결돼 있지 않습니다`)
   item.src = abs
-  if (sameFile(path.dirname(abs), target.abs)) return skip('이미 이 폴더에 있습니다')
+  const destName = newName ?? (undo?.renamed ? path.basename(undo.from[1]) : file.name)
+  if (sameFile(abs, path.join(target.abs, destName))) return skip('이미 이 폴더에 있습니다')
   let st: fs.Stats
   try {
     st = fs.statSync(abs)
@@ -147,14 +151,15 @@ export function planFile(ctx: VideoCtx, id: string, target: Target, env: MoveEnv
   if (item.torrent && Date.now() - st.mtimeMs < RECENT_MS) return skip('방금 바뀐 qBittorrent 파일이라 아직 받는 중일 수 있습니다 (10분 뒤에 다시)')
 
   // 새 자리와 자막 자리: 이미 있으면 덮어쓰지 않고 건너뛴다 (자막만 떼어 놓지도 않는다)
-  const dest = path.join(target.abs, file.name)
+  const dest = path.join(target.abs, destName)
   const key = (p: string) => path.resolve(p).toLowerCase()
   if (seen.has(key(dest))) return skip('같은 이름의 파일을 함께 옮깁니다 (하나만 고르세요)')
   if (fs.existsSync(dest)) return skip('옮길 곳에 같은 이름의 파일이 있습니다 (덮어쓰지 않습니다)')
   const shared = pass.folders.hasTwin(abs)
   const subs: SubPlan[] = []
   for (const s of pass.folders.subtitles(abs)) {
-    const d = path.join(target.abs, path.basename(s))
+    const d = path.join(target.abs, movedSubtitleName(path.basename(s), file.name, destName))
+    if (destName !== file.name && (shared || path.basename(d).length > 235)) return skip('공유 자막 또는 너무 긴 자막 이름은 자동으로 바꾸지 않습니다')
     // 이 묶음의 다른 영상이 같은 자막을 이미 복사한다 (함께 쓰는 자막)
     if (seen.get(key(d)) === key(s)) continue
     if (seen.has(key(d)) || fs.existsSync(d)) return skip(`옮길 곳에 같은 이름의 자막(${path.basename(d)})이 있습니다 (덮어쓰지 않습니다)`)

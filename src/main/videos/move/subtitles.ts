@@ -5,7 +5,7 @@ import type { PendingMove, PendingMoveSubtitle, VideoIdentity } from '@shared/vi
 import type { VideoCtx } from '../context'
 import { assertRatingLocation } from '../ratingIdentity'
 import { pathExists, renameNoReplace, sameInode } from '../fileOps'
-import { removeTemp, setPending } from './common'
+import { movedSubtitleName, removeTemp, setPending } from './common'
 
 export const subIdentity = (file: string): VideoIdentity => {
   const st = fs.lstatSync(file, { bigint: true })
@@ -49,7 +49,7 @@ export function recoverSubtitles(ctx: VideoCtx, p: PendingMove, remove: (file: s
     const toBase = ctx.store.current.get(p.entry.to[0])!
     const sourceRel = path.join(path.dirname(p.entry.from[1]), name)
     const tempRel = path.join(path.dirname(p.entry.to[1]), temp!)
-    const destRel = path.join(path.dirname(p.entry.to[1]), name)
+    const destRel = path.join(path.dirname(p.entry.to[1]), movedSubtitleName(name, path.basename(p.entry.from[1]), path.basename(p.entry.to[1])))
     const src = path.join(fromBase, sourceRel),
       copy = path.join(toBase, tempRel),
       dest = path.join(toBase, destRel)

@@ -54,6 +54,8 @@ import { appendLog, VIDEOS_LOG_MAX } from '../appLog'
 import { DATA, VIDEO_FILES } from '../dataFiles'
 import { JsonStore } from '../jsonStore'
 import { pendingWorkReason } from '../restore'
+import { actorGroups, locations, planOrganize } from './organize'
+import { moveOrganized } from './move'
 import type { CatalogFile } from './catalogReader'
 import { codeNamesBusy, discardCodeNamePending, planCodeNames, recoverCodeNames, runCodeNames, undoCodeNames, type CodeNameEnv } from './codeNames'
 import type { VideoCtx } from './context'
@@ -267,6 +269,8 @@ export class VideoService {
   private statusTimer: NodeJS.Timeout | null = null
   /** 켤 때 정리한 것(끊긴 중복 정리·옮기기)의 알림. 화면이 takeNotices로 한 번 가져간다 */
   private notices: string[] = []
+  private organizeTimer: NodeJS.Timeout | null = null
+  private autoOrganizing = false
 
   constructor(private deps: VideoServiceDeps) {
     this.store = new VideoStore(deps.dir)
@@ -324,6 +328,7 @@ export class VideoService {
     void this.scanner.scan().finally(() => void this.syncPotPlayer(true))
     this.scanner.startDriveTimer()
     this.ratingQueue.start()
+    this.armOrganizer()
   }
 
   // ---------- 상태 ----------
@@ -394,7 +399,32 @@ export class VideoService {
   /** 내 영상 설정 (창으로 돌아올 때 다시 훑기) */
   setOptions(patch: Partial<VideoOptions>): VideoOptions {
     const options = cleanOptions({ ...this.store.state.get().options, ...patch })
+    if (patch.organize && options.organize) {
+      const old = this.store.state.get().options.organize
+      const next = options.organize
+      if (
+        next.enabled ||
+        (next.sourceRoot &&
+          next.targetRoot &&
+          (next.sourceRoot !== old?.sourceRoot || next.sourceDir !== old?.sourceDir || next.targetRoot !== old?.targetRoot || next.targetDir !== old?.targetDir))
+      )
+        locations(this.ctx, next, this.moveEnv())
+      if (next.enabled && (!next.sourceRoot || !next.targetRoot)) throw new Error('정리 폴더를 먼저 지정하세요')
+      const same =
+        old &&
+        old.enabled &&
+        next.enabled &&
+        old.sourceRoot === next.sourceRoot &&
+        old.sourceDir === next.sourceDir &&
+        old.targetRoot === next.targetRoot &&
+        old.targetDir === next.targetDir &&
+        old.rename === next.rename &&
+        old.cross === next.cross
+      next.since = next.enabled ? (same ? old.since : Date.now()) : 0
+      if (this.autoOrganizing) cancelMove()
+    }
     this.store.state.update((s) => ({ ...s, options }))
+    if (patch.organize) this.armOrganizer()
     this.changed()
     return options
   }
@@ -680,6 +710,68 @@ export class VideoService {
     }
   }
 
+  actorGroups() {
+    return actorGroups(this.ctx)
+  }
+  private checkOrganizerQbit() {
+    const q = this.qbitInfo()
+    if (q.state === 'error' || q.categoryError || q.state === 'noappdata') throw new Error('qBittorrent 보호 설정을 읽지 못했습니다. 영상은 그대로 둡니다')
+  }
+  organizePreview() {
+    this.checkOrganizerQbit()
+    const o = this.store.state.get().options.organize
+    if (!o) throw new Error('정리 설정을 저장하세요')
+    return planOrganize(this.ctx, o, this.moveEnv()).preview
+  }
+  async organizeRun(token: string) {
+    assertFilesFree('move')
+    this.checkOrganizerQbit()
+    const o = this.store.state.get().options.organize
+    if (!o) throw new Error('정리 설정을 저장하세요')
+    const env = this.moveEnv()
+    return moveOrganized(this.ctx, env, () => {
+      this.checkOrganizerQbit()
+      const p = planOrganize(this.ctx, o, env)
+      if (p.preview.token !== token) throw new Error('파일이나 설정이 바뀌었습니다. 다시 미리 보세요')
+      if (this.store.state.get().options.organize !== o) throw new Error('설정이 바뀌었습니다')
+      this.store.state.update((s) => ({ ...s, organizeHomes: p.homes }))
+      if (!this.store.state.flush()) throw new Error('정리 기록을 저장하지 못했습니다')
+      return p.items
+    })
+  }
+  private armOrganizer() {
+    if (this.organizeTimer) clearInterval(this.organizeTimer)
+    this.organizeTimer = null
+    if (this.store.state.get().options.organize?.enabled) {
+      this.organizeTimer = setInterval(() => void this.organizeTick(), 60_000)
+      this.organizeTimer.unref()
+    }
+  }
+  private async organizeTick() {
+    const o = this.store.state.get().options.organize
+    if (!o?.enabled || !o.since || this.autoOrganizing || this.scanner.scanning) return
+    try {
+      assertFilesFree('move')
+      this.checkOrganizerQbit()
+      const env = this.moveEnv()
+      if (!planOrganize(this.ctx, o, env, true).items.length) return
+      this.autoOrganizing = true
+      const result = await moveOrganized(this.ctx, env, () => {
+        if (this.store.state.get().options.organize !== o) return []
+        this.checkOrganizerQbit()
+        const p = planOrganize(this.ctx, o, env, true)
+        this.store.state.update((s) => ({ ...s, organizeHomes: p.homes }))
+        if (!this.store.state.flush()) throw new Error('정리 기록을 저장하지 못했습니다')
+        return p.items
+      })
+      this.log('배우별 자동 정리: ' + result.moved + '개 이동 · ' + result.failed.length + '개 실패')
+      if (result.cancelled && this.store.state.get().options.organize === o) this.setOptions({ organize: { ...o, enabled: false } })
+    } catch (e) {
+      this.log('배우별 자동 정리 보류: ' + String(e))
+    } finally {
+      this.autoOrganizing = false
+    }
+  }
   /** 옮기기 계획 (옮길 곳 확인, 파일마다 같은·다른 드라이브와 건너뛸 까닭, 빈 공간) */
   movePlan(req: MoveRequest): MovePlan {
     return movePlan(this.ctx, req, this.moveEnv())
@@ -770,6 +862,9 @@ export class VideoService {
   }
 
   async close(): Promise<void> {
+    if (this.organizeTimer) clearInterval(this.organizeTimer)
+    this.organizeTimer = null
+    if (this.autoOrganizing) cancelMove()
     this.stopRatingQueue()
     this.scanner.stop()
     this.media.stop()

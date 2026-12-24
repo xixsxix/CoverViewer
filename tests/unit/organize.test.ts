@@ -1,0 +1,206 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { afterAll, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_ORGANIZE } from '@shared/videoTypes'
+import { cleanTmp } from './tmp'
+import { exdev, reopen, setup, touch, type Setup } from './moveFixture'
+
+afterAll(cleanTmp)
+const configure = (t: Setup, patch: Partial<typeof DEFAULT_ORGANIZE> = {}) =>
+  t.svc.setOptions({ organize: { ...DEFAULT_ORGANIZE, sourceRoot: 'r1', sourceDir: 'in', targetRoot: 'r1', targetDir: 'sorted', ...patch } })
+function cast(t: Setup) {
+  const db = new DatabaseSync(path.join(t.dir, 'catalog.db'))
+  db.exec("INSERT INTO actress(id,kanji,romaji) VALUES(10,'試験花子','Hanako Test'),(20,'試験太郎','Taro Test'); INSERT INTO work_actress VALUES(1,10,0),(2,10,0),(2,20,1)")
+  db.close()
+}
+describe('배우별 정리', () => {
+  it('배우별 목록, 단독/다수, 품번/평점/자막 이동 및 같은 묶음 되돌림', async () => {
+    const t = await setup('organize-basic', (a) => {
+      touch(a, 'in/SSIS-001 4K ㅁㅁ.mp4')
+      touch(a, 'in/SSIS-001 4K ㅁㅁ.ko.srt')
+      touch(a, 'in/SSIS-002.mp4')
+      touch(a, 'in/ABP-721.mp4')
+    })
+    try {
+      cast(t)
+      configure(t)
+      expect(t.svc.actorGroups()).toEqual([expect.objectContaining({ id: 10, name: '試験花子', ids: expect.any(Array) }), expect.objectContaining({ id: 20, name: '試験太郎' })])
+      const p = t.svc.organizePreview()
+      expect(p.rows).toHaveLength(3)
+      expect(p.count, p.rows.map((r) => JSON.stringify(r)).join('\n')).toBe(2)
+      const r = await t.svc.organizeRun(p.token)
+      expect(r.moved, r.failed.map((f) => f.reason).join(';')).toBe(2)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 4K - 試験花子 ㅁㅁ.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 4K - 試験花子 ㅁㅁ.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '다수 출연 작품', 'SSIS-002 - 試験花子 & 試験太郎.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'ABP-721.mp4'))).toBe(true)
+      expect((await t.svc.undoMove(r.batch!)).moved).toBe(2)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001 4K ㅁㅁ.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001 4K ㅁㅁ.ko.srt'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('같은 이름 충돌 및 미리 보기 이후 변경 거절', async () => {
+    const t = await setup('organize-conflict', (a) => {
+      touch(a, 'in/SSIS-001.mp4')
+      touch(a, 'sorted/試験花子/SSIS-001 - 試験花子.mp4')
+    })
+    try {
+      cast(t)
+      configure(t)
+      expect(t.svc.organizePreview().count).toBe(0)
+      fs.unlinkSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 - 試験花子.mp4'))
+      const p = t.svc.organizePreview()
+      expect(p.count).toBe(1)
+      touch(t.lib, 'in/SSIS-001.mp4', 9)
+      await expect(t.svc.organizeRun(p.token)).rejects.toThrow(/미리/)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('다른 드라이브는 추가 허용 후 복사·검증·이름 변경·되돌리기', async () => {
+    const t = await setup(
+      'organize-cross',
+      (a, b) => {
+        touch(a, 'in/SSIS-001.mp4')
+        touch(a, 'in/SSIS-001.ko.srt')
+        fs.mkdirSync(b)
+      },
+      { moveFs: { sameDrive: () => false, rename: exdev } },
+    )
+    try {
+      cast(t)
+      configure(t, { targetRoot: 'r2' })
+      expect(t.svc.organizePreview().count).toBe(0)
+      configure(t, { targetRoot: 'r2', cross: true })
+      const p = t.svc.organizePreview()
+      expect(p.count).toBe(1)
+      const r = await t.svc.organizeRun(p.token)
+      expect(r).toMatchObject({ moved: 1, copied: 1, failed: [] })
+      expect(fs.existsSync(path.join(t.lib2, 'sorted', '試験花子', 'SSIS-001 - 試験花子.ko.srt'))).toBe(true)
+      expect((await t.svc.undoMove(r.batch!)).moved).toBe(1)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001.ko.srt'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('신규 파일만 자동 정리하고 되돌린 파일은 다시 옮기지 않는다', async () => {
+    const t = await setup('organize-auto', (a) => touch(a, 'in/SSIS-001.mp4'))
+    try {
+      cast(t)
+      configure(t, { enabled: true })
+      await t.svc['organizeTick']()
+      expect(t.svc.moves()).toHaveLength(0)
+      touch(t.lib, 'in/SSIS-002.mp4')
+      await t.svc.scan()
+      await t.svc['organizeTick']()
+      expect(t.svc.moves()).toHaveLength(1)
+      const r = t.svc.moves()[0]
+      expect((await t.svc.undoMove(r.batch)).moved).toBe(1)
+      await t.svc.scan()
+      await t.svc['organizeTick']()
+      expect(t.svc.moves()).toHaveLength(1)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-002.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('qBittorrent 저장 폴더와 입력 중인 파일 보존', async () => {
+    const t = await setup('organize-protected', (a) => {
+      touch(a, 'in/shared/SSIS-001.mp4')
+      touch(a, 'in/SSIS-002.mp4')
+      fs.utimesSync(path.join(a, 'in', 'SSIS-002.mp4'), new Date(), new Date())
+    })
+    try {
+      cast(t)
+      t.svc['deps'].qbit = () => ({ save: path.join(t.lib, 'in', 'shared'), temp: null })
+      configure(t)
+      const p = t.svc.organizePreview()
+      expect(p.count).toBe(0)
+      expect(p.rows.map((r) => r.reason).join(' ')).toMatch(/qBittorrent.*안정|안정.*qBittorrent/)
+    } finally {
+      await t.close()
+    }
+  })
+  it('배우 ID가 같으면 DB 이름 변경 뒤에도 기존 폴더 사용', async () => {
+    const t = await setup('organize-actor-id', (a) => touch(a, 'in/SSIS-001.mp4'))
+    try {
+      cast(t)
+      configure(t)
+      expect((await t.svc.organizeRun(t.svc.organizePreview().token)).moved).toBe(1)
+      const db = new DatabaseSync(path.join(t.dir, 'catalog.db'))
+      db.exec("UPDATE actress SET kanji='別名' WHERE id=10")
+      db.close()
+      touch(t.lib, 'in/IPX-997.mp4')
+      const db2 = new DatabaseSync(path.join(t.dir, 'catalog.db'))
+      db2.exec('INSERT INTO work_actress VALUES(3,10,0)')
+      db2.close()
+      await t.svc.scan()
+      expect((await t.svc.organizeRun(t.svc.organizePreview().token)).moved).toBe(1)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'IPX-997 - 別名.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('다른 드라이브 이름 변경 도중 중단돼도 영상과 자막 이름 복구', async () => {
+    let t = await setup(
+      'organize-recover',
+      (a, b) => {
+        touch(a, 'in/SSIS-001.mp4')
+        touch(a, 'in/SSIS-001.ko.srt')
+        fs.mkdirSync(b)
+      },
+      { moveFs: { sameDrive: () => false, rename: exdev } },
+    )
+    try {
+      cast(t)
+      configure(t, { targetRoot: 'r2', cross: true })
+      const link = fs.linkSync
+      const spy = vi.spyOn(fs, 'linkSync').mockImplementation((a, b) => {
+        if (String(a).endsWith('.tmp') && String(b).endsWith('.srt')) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+        return link(a, b)
+      })
+      const r = await t.svc.organizeRun(t.svc.organizePreview().token)
+      expect(r.moved).toBe(1)
+      spy.mockRestore()
+      await t.close()
+      t = await reopen(t)
+      expect(fs.existsSync(path.join(t.lib2, 'sorted', '試験花子', 'SSIS-001 - 試験花子.ko.srt'))).toBe(true)
+      expect(t.svc.moveJournal()).toBeNull()
+    } finally {
+      vi.restoreAllMocks()
+      await t.close()
+    }
+  }, 30_000)
+  it('같은 드라이브 영상 이동 뒤 자막 중단을 복구하고 원래 이름으로 되돌린다', async () => {
+    let t = await setup('organize-same-recover', (a) => {
+      touch(a, 'in/SSIS-001.mp4')
+      touch(a, 'in/SSIS-001.ko.srt')
+    })
+    try {
+      cast(t)
+      configure(t)
+      const real = fs.linkSync
+      vi.spyOn(fs, 'linkSync').mockImplementation((a, b) => {
+        if (String(a).endsWith('.srt')) throw Object.assign(new Error('busy'), { code: 'EBUSY' })
+        return real(a, b)
+      })
+      const r = await t.svc.organizeRun(t.svc.organizePreview().token)
+      expect(r.moved).toBe(1)
+      expect(t.svc.moveJournal()).not.toBeNull()
+      vi.restoreAllMocks()
+      await t.close()
+      t = await reopen(t)
+      expect(t.svc.moveJournal()).toBeNull()
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '試験花子', 'SSIS-001 - 試験花子.ko.srt'))).toBe(true)
+      expect((await t.svc.undoMove(r.batch!)).moved).toBe(1)
+      expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001.ko.srt'))).toBe(true)
+    } finally {
+      vi.restoreAllMocks()
+      await t.close()
+    }
+  }, 30000)
+})

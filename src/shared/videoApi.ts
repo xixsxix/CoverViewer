@@ -132,6 +132,9 @@ export interface VideosApi {
   autoSubtitle(): Promise<AutoSubtitleInfo>
   subtitleHistory(): Promise<SubtitleHistoryRow[]>
   /** 옮기기 계획: 옮길 곳(등록한 영상 폴더 안)과 파일마다 같은·다른 드라이브, 건너뛸 까닭, 빈 공간 */
+  actorGroups(): Promise<import('./videoTypes').ActorGroup[]>
+  organizePreview(): Promise<import('./videoTypes').OrganizePreview>
+  organizeRun(token: string): Promise<MoveResult>
   movePlan(req: MoveRequest): Promise<MovePlan>
   /** 옮기기 (잘라내기): 같은 드라이브는 이름 바꾸기, 다른 드라이브는 복사해 끝까지 비교한 뒤 원본을 지운다. 진행은 onMoveProgress */
   move(req: MoveRequest): Promise<MoveResult>

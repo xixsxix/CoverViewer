@@ -182,7 +182,7 @@ export function movedState(
   else if (!oldMove) moves = [entry, ...s.moves].slice(0, maxLog)
   else if (oldMove.subs.length !== entry.subs.length || oldMove.subs.some((n, i) => n !== entry.subs[i]))
     moves = s.moves.map((e) => (e.id === entry.id ? { ...e, subs: entry.subs } : e))
-  return { ...s, assigned, renames, moves }
+  return { ...s, assigned, renames, moves, ...(back?.organized ? { organizeUndo: [...new Set([...(s.organizeUndo ?? []), fileId(toRoot, toRel)])] } : {}) }
 }
 
 /** 중복 정리 한 번 (dedupe.ts의 bookkeeping이 넘긴다) */

@@ -57,6 +57,17 @@ export class CatalogReader implements CatalogLookup {
     return rows.flatMap((r) => [r.romaji, r.kanji].filter((s): s is string => !!s))
   }
 
+  people(id: number): { id: number; name: string }[] {
+    const rows = this.db
+      .prepare('SELECT a.id, a.romaji, a.kanji, a.kana FROM work_actress wa JOIN actress a ON a.id = wa.actress_id WHERE wa.work_id = ? ORDER BY wa.ord')
+      .all(id) as { id: number; romaji: string | null; kanji: string | null; kana: string | null }[]
+    return rows.map((r) => ({ id: Number(r.id), name: (r.kanji || r.romaji || r.kana || '').trim() }))
+  }
+  ambiguousName(name: string): boolean {
+    return (
+      Number((this.db.prepare("SELECT COUNT(*) AS n FROM actress WHERE COALESCE(NULLIF(kanji,''),NULLIF(romaji,''),kana) = ? COLLATE NOCASE").get(name) as { n: number }).n) > 1
+    )
+  }
   close(): void {
     try {
       this.db.close()

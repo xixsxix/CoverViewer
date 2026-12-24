@@ -1,3 +1,4 @@
+import { OrganizeSettings } from '../components/OrganizeSettings'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useConfirm } from '../confirm'
 import { useTabScope, useTabValue } from '../tabState'
@@ -259,6 +260,7 @@ function VideoRootsSection() {
   return (
     <section className="card-box">
       <h3>내 영상 폴더</h3>
+      <OrganizeSettings />
       {roots.length === 0 && <p className="muted small">아직 등록한 폴더가 없습니다. 영상이 있는 폴더나 외장하드 전체를 추가하세요.</p>}
       {roots.map((r) => (
         <div key={r.id} className="row">

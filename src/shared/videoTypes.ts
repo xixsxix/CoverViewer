@@ -165,7 +165,37 @@ export interface MediaInfoLite {
 }
 
 /** 내 영상 설정 (videos.json에 남는다) */
+export interface OrganizeOptions {
+  sourceRoot: string
+  sourceDir: string
+  targetRoot: string
+  targetDir: string
+  enabled: boolean
+  rename: boolean
+  cross: boolean
+  since: number
+}
+export const DEFAULT_ORGANIZE: OrganizeOptions = { sourceRoot: '', sourceDir: '', targetRoot: '', targetDir: '', enabled: false, rename: true, cross: false, since: 0 }
+export interface OrganizeRow {
+  id: string
+  from: string
+  to: string
+  reason: string | null
+  cross: boolean
+}
+export interface OrganizePreview {
+  token: string
+  rows: OrganizeRow[]
+  count: number
+  remaining: number
+}
+export interface ActorGroup {
+  id: number
+  name: string
+  ids: string[]
+}
 export interface VideoOptions {
+  organize?: OrganizeOptions
   /** 창으로 돌아올 때 오래전에 훑은 폴더를 다시 훑는다 (끄면 잠든 외장하드를 깨우지 않는다) */
   staleRescan: boolean
   /** 이보다 오래전(분)에 훑은 폴더를 다시 훑는다 */
@@ -766,6 +796,10 @@ export interface MoveEntry {
   subs: string[]
   /** 다른 드라이브: 복사·비교한 뒤 원본을 지웠다 */
   copied: boolean
+  renamed?: boolean
+  organized?: boolean
+  sourceIdentity?: VideoIdentity
+  destinationIdentity?: VideoIdentity
   /** 옮긴 파일의 크기·수정 시각 (되돌릴 때 그 자리의 파일이 옮긴 파일인지 본다) */
   size: number
   mtime: number
@@ -803,6 +837,7 @@ export interface PendingMove {
   /** 다른 드라이브의 영상·자막별 진행 단계. 예전 진행 기록에는 없다 */
   videoStep?: 'delete' | 'finish' | 'done'
   videoIdentity?: VideoIdentity
+  renameIdentities?: Record<string, { size: number; identity: VideoIdentity }>
   subStates?: Record<string, PendingMoveSubtitle>
   /** 되돌리기였으면 그 기록 번호 */
   undo: string | null

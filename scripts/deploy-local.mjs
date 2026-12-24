@@ -161,6 +161,12 @@ function main() {
     'tests/unit/translateTools.test.ts',
     'tests/unit/translate.test.ts',
     'tests/unit/videos.test.ts',
+    'tests/unit/organize.test.ts',
+    'tests/unit/move.test.ts',
+    'tests/unit/moveSubRecovery.test.ts',
+    'tests/unit/moveStranded.test.ts',
+    'tests/unit/playback.test.ts',
+    'tests/unit/potplayerPlayback.test.ts',
   ])
   runNpm(['run', 'build'])
   checkStopped()

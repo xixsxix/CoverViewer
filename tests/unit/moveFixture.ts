@@ -31,7 +31,7 @@ export function makeCatalog(dir: string): string {
   const file = path.join(dir, 'catalog.db')
   const db = new DatabaseSync(file)
   db.exec(`CREATE TABLE work (id INTEGER PRIMARY KEY, code TEXT, prefix TEXT, title_ja TEXT, num INTEGER, cid TEXT);
-    CREATE TABLE actress (id INTEGER PRIMARY KEY, romaji TEXT, kanji TEXT);
+    CREATE TABLE actress (id INTEGER PRIMARY KEY, romaji TEXT, kanji TEXT, kana TEXT);
     CREATE TABLE work_actress (work_id INTEGER, actress_id INTEGER, ord INTEGER);`)
   ;['SSIS-001', 'SSIS-002', 'IPX-997', 'ABP-721'].forEach((code, i) =>
     db.prepare('INSERT INTO work VALUES (?, ?, ?, ?, ?, ?)').run(i + 1, code, code.split('-')[0], code, Number(code.split('-')[1]), code.toLowerCase()),
