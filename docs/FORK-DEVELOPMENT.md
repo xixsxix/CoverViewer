@@ -35,3 +35,20 @@ npm.cmd run start
 - 프록시를 사용하거나 기본 도구가 없으면 원래 Electron 전송을 유지한다. HTTP 오류를 받은 다음 다른 방식으로 자동 재요청하지 않는다.
 - 앱 로그에는 선택한 전송 방식만 기록한다. 기존 파일 다운로드와 가져오기, 요청 제한은 바꾸지 않는다.
 - 실제 Windows 환경에서 목록과 파일 다운로드를 다시 확인해야 한다.
+
+## 독립 로컬 도구 (Windows x64 + NVIDIA)
+
+- 번역은 포크의 tools 폴더 안의 GGUF만 읽는다. 다른 Ollama 모델 폴더를 읽지 않는다. 공개판에서 AutoSubtitle GPU 상태 확인도 하지 않는다.
+- FFmpeg는 기존 `findFfmpeg`의 `tools/ffmpeg/ffmpeg.exe` 위치를 그대로 쓴다. 장면 썸네일은 원래 설계대로 작품 품번이 없는 영상에 만들고, 영상 정보는 전체 영상에서 읽는다.
+- 설치 프로그램은 llama.cpp v1.2.0에 연결된 b13368의 CUDA 12.4 Windows x64 자산과 Tencent Hy-MT2-7B-Q4_K_M (약 4.62 GB)을 공식 배포처에서 내려받고 SHA256을 검증한다. 기존 FFmpeg와 사용자 설치 도구는 덮어쓰지 않는다.
+- 로컬 도구 경로를 인자로 전달하면 개발본과 설치본의 도구만 공유하고 데이터 기록은 개발본 `data-dev`에 유지한다.
+
+```powershell
+node scripts/setup-local-tools.mjs "C:\CoverViewer\tools" --check
+node scripts/setup-local-tools.mjs "C:\CoverViewer\tools"
+node scripts/start-local.mjs "C:\CoverViewer\tools"
+```
+
+설치에는 약 5.4GB 다운로드와 추가 압축 해제 공간이 필요하다. 이미 설치한 FFmpeg는 내려받지 않는다. 실제 Windows GPU 추론 및 영상 썸네일은 아직 실기기 검증이 필요하다.
+
+스크립트의 체크 모드와 무결성 검사 테스트: `node --test tests/tools/setup-local-tools.test.mjs`.

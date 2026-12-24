@@ -35,7 +35,6 @@ import { applyRestore, restoreNotice, RestoreSafetyError, type RestoreResult } f
 import { StartupNotices, failedUpdateNotice, unreadableNotice } from './startupNotices'
 import { openStores } from './stores'
 import { TabStateQuit } from './tabStateQuit'
-import { ollamaModelsDir } from './translate/server'
 import { TranslateService } from './translate/service'
 import { TitleSearch } from './translate/search'
 import { SavedSearchAlerts } from './searchAlerts'
@@ -359,14 +358,14 @@ function main(): void {
       userTerms: () => terms.get(),
       // 번역 도구(llama.cpp, 모델)는 CoverViewer\tools에 둔다
       toolsDir,
-      // 번역 모델은 Ollama에 등록한 것을 AutoSubtitle 등과 같이 쓴다 (검증용 COVER_TOOLS면 그 폴더만)
-      ollamaDir: process.env.COVER_TOOLS ? null : ollamaModelsDir(),
+      // 독립 포크에서는 다른 프로그램의 모델 폴더를 읽지 않는다.
+      ollamaDir: null,
       cacheDir: path.join(translateDir, 'cuda-cache'),
       pidFile: path.join(translateDir, 'server.pid'),
       emitStatus: (s) => send(IPC.titles.onStatus, s),
       emitTitles: (list) => send(IPC.titles.onDone, list),
       // 자막 만들기(AutoSubtitle)가 작업 중이면(logs\gpu_busy.json) 서버를 켜지 않는다 (Whisper와 그래픽 메모리가 겹치지 않게)
-      gpuHold: () => autoSubtitleBusy(autoSubtitleDirFor(settings.get().autoSubtitleDir, userData)),
+      gpuHold: () => FEATURES.subtitles && autoSubtitleBusy(autoSubtitleDirFor(settings.get().autoSubtitleDir, userData)),
     })
     void translate.init()
     syncFollowedTitles()
@@ -392,7 +391,7 @@ function main(): void {
       emitMoveProgress: (p) => send(IPC.videos.onMoveProgress, p),
       thumbHash,
       // 자막 만들기: AutoSubtitle 폴더(설정이 비면 CoverViewer 폴더 옆 AutoSubtitle_v3). 대기열에 넣으면 번역 서버를 끄고 쉰다 (작업이 끝나면 이어서)
-      autoSubtitle: { dir: () => autoSubtitleDirFor(settings.get().autoSubtitleDir, userData), onQueued: () => translate?.holdForSubtitles() },
+      autoSubtitle: FEATURES.subtitles ? { dir: () => autoSubtitleDirFor(settings.get().autoSubtitleDir, userData), onQueued: () => translate?.holdForSubtitles() } : undefined,
       // PotPlayer에서 바로 연 재생: PotPlayer의 재생 위치 기억 목록(레지스트리)을 읽기만 한다 (소유자 허용 2026-10-12)
       potplayer: readRememberFiles,
       startupNotices: notices,

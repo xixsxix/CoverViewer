@@ -162,7 +162,7 @@ export class TranslateService {
     this.finished = this.finished.filter((t) => now - t < 60_000)
     const since = this.finished.length ? Math.max(5, (now - this.finished[0]) / 1000) : 60
     let message = this.message
-    if (!this.tools) message = '번역 도구가 없습니다: CoverViewer\\tools\\llama\\llama-server.exe와 번역 모델(Ollama에 등록한 hy-mt2-7b, 또는 tools\\models\\*.gguf)이 필요합니다'
+    if (!this.tools) message = '번역 도구가 없습니다: CoverViewer\\tools\\llama\\llama-server.exe와 로컬 번역 모델(tools\\models\\*.gguf)이 필요합니다'
     else if (this.server?.state === 'error' && !message) message = this.server.error
     return {
       enabled: s.translateEnabled,
