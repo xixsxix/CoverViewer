@@ -2,10 +2,17 @@
 // 목록 페이지를 한 번 읽어 최신 파일을 고르고, 파일은 Wasabi S3에서 한 번에 받는다.
 import fs from 'node:fs'
 import type { DumpInfo } from '@shared/types'
-import { fetchStream, fetchText, HttpError } from '../net'
+import { fetchStream, fetchText, HttpError, type FetchImpl } from '../net'
 
 export const DUMPS_PAGE = 'https://r18.dev/dumps'
 const LATEST = 'https://r18.dev/dumps/latest'
+
+let listTransport: FetchImpl | undefined
+
+/** 앱 시작 때 공개 목록의 전송 방식만 정한다. 파일 다운로드·이미지는 기존 규칙을 유지한다. */
+export function setDumpListTransport(transport: FetchImpl | undefined): void {
+  listTransport = transport
+}
 
 export function parseDumpsPage(html: string): DumpInfo | null {
   // 링크의 따옴표, 속성 순서, 줄바꿈·중첩 태그가 바뀌어도 파일 이름으로 판단한다.
@@ -53,7 +60,7 @@ function dumpHttpError(e: unknown, stage: string, url: string): unknown {
 /** 목록 페이지 한 번 요청. 해석하지 못하면 "latest" 주소 (날짜 모름). */
 export async function checkLatest(): Promise<DumpInfo> {
   try {
-    const html = await fetchText(DUMPS_PAGE, { timeoutMs: 30_000 })
+    const html = await fetchText(DUMPS_PAGE, { timeoutMs: 30_000, transport: listTransport })
     return parseDumpsPage(html) ?? { url: LATEST, date: null, sizeText: null }
   } catch (e) {
     throw dumpHttpError(e, '덤프 목록 확인 실패', DUMPS_PAGE)

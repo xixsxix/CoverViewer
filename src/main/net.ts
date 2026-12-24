@@ -92,6 +92,8 @@ export interface FetchOptions {
   timeoutMs?: number
   signal?: AbortSignal
   headers?: Record<string, string>
+  /** 특정 공개 데이터 요청의 전송 방식. 지정하지 않으면 기존 Electron 전송을 사용한다. */
+  transport?: FetchImpl
 }
 
 function checkCooling(host: string): void {
@@ -128,7 +130,7 @@ export async function request(url: string, opts: FetchOptions = {}): Promise<Res
     const onAbort = () => ctrl.abort()
     opts.signal?.addEventListener('abort', onAbort, { once: true })
     try {
-      const res = await fetchImpl(url, { signal: ctrl.signal, headers: opts.headers, redirect: 'follow' })
+      const res = await (opts.transport ?? fetchImpl)(url, { signal: ctrl.signal, headers: opts.headers, redirect: 'follow' })
       rejectIfThrottled(host, res)
       return res
     } catch (e) {
@@ -219,7 +221,7 @@ export async function fetchStream(url: string, opts: FetchOptions & { from?: num
     // 자리를 기다리는 동안 취소됐거나 다른 요청이 서버를 쉬게 했을 수 있다 (request()와 같다)
     opts.signal?.throwIfAborted()
     checkCooling(host)
-    const res = await fetchImpl(url, { signal: opts.signal, headers, redirect: 'follow' })
+    const res = await (opts.transport ?? fetchImpl)(url, { signal: opts.signal, headers, redirect: 'follow' })
     rejectIfThrottled(host, res)
     if (!res.ok) {
       res.body?.cancel().catch(() => {})

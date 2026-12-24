@@ -5,10 +5,12 @@ import { app, dialog, globalShortcut, net, session, type BrowserWindow } from 'e
 import type { Api } from '@shared/api'
 import { IPC } from '@shared/ipc'
 import type { VideosApi } from '@shared/videoApi'
-import { appLogFile, logError, setAppLogDir } from './appLog'
+import { appLogFile, appendLog, logError, setAppLogDir } from './appLog'
 import { dailyBackup } from './backup'
 import createCatalogWorker from './catalog/worker?nodeWorker'
 import { CatalogService } from './catalog/service'
+import { createCatalogListTransport, createCurlListFetch } from './catalog/curlList'
+import { setDumpListTransport } from './catalog/dumpSource'
 import { ClipboardWatch } from './clipboardWatch'
 import { CoverResolver, DiskCache } from './covers'
 import { DATA } from './dataFiles'
@@ -27,7 +29,7 @@ import { torrentHandlers } from './ipc/torrents'
 import { TorrentLibrary } from './torrentLibrary'
 import { titleHandlers } from './ipc/titles'
 import { videoHandlers } from './ipc/videos'
-import { setFetchImpl } from './net'
+import { setFetchImpl, type FetchImpl } from './net'
 import { QuickHide } from './quickHide'
 import { applyRestore, restoreNotice, RestoreSafetyError, type RestoreResult } from './restore'
 import { StartupNotices, failedUpdateNotice, unreadableNotice } from './startupNotices'
@@ -133,7 +135,8 @@ function main(): void {
     }
 
     // ---------- 네트워크: Electron 네트워크를 써서 Windows 프록시·VPN 설정을 따른다 ----------
-    setFetchImpl((url, init) => net.fetch(url, { ...init, cache: 'no-store' } as RequestInit))
+    const electronFetch: FetchImpl = (url, init) => net.fetch(url, { ...init, cache: 'no-store' } as RequestInit)
+    setFetchImpl(electronFetch)
     // 앱 이름이 붙은 User-Agent는 일부 서버가 막는다. 일반 Chrome과 같게 맞춘다.
     session.defaultSession.setUserAgent(session.defaultSession.getUserAgent().replace(/ (Electron|CoverViewer[\w-]*)\/\S+/g, ''))
 
@@ -165,6 +168,16 @@ function main(): void {
         logError('네트워크 설정', new Error('프록시 설정을 적용하지 못했습니다'))
       })
     await applyProxy(settings.get().proxy)
+
+    // 공개 목록만 Windows 기본 HTTP 도구를 사용한다. 프록시가 있는 경우 Electron을 유지한다.
+    const curlExe = process.platform === 'win32' && process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'curl.exe') : null
+    const curlFetch = curlExe && fs.existsSync(curlExe) ? createCurlListFetch(curlExe) : null
+    setDumpListTransport(
+      createCatalogListTransport(electronFetch, (url) => session.defaultSession.resolveProxy(url), curlFetch, (mode) => {
+        const log = appLogFile()
+        if (log) appendLog(log, `${new Date().toISOString()} [catalog] list transport=${mode}`)
+      }),
+    )
 
     // ---------- 한글 제목 ----------
     // 번역한 한국어 제목. 작품 데이터와 따로 두어 매주 데이터를 바꿔도 남는다.
