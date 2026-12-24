@@ -608,7 +608,9 @@ describe('CatalogService 자동 확인: 한 달 간격, 실패하면 하루 뒤 
     const { svc, state, statuses } = setup()
     state.set({ ...EMPTY_CATALOG_STATE, lastCheck: NOW - 40 * DAY })
     online = false
+    vi.mocked(appLog.logError).mockClear()
     await svc.autoCheck() // 조용히 실패한다 (예외도, 화면에 보이는 오류도 없다)
+    expect(logged()).toContain('작품 데이터 목록 확인 실패')
     expect(asked).toBe(1)
     expect(state.get()).toMatchObject({ lastCheck: NOW, retryAt: NOW + DAY })
     expect(statuses.every((s) => s.job === null)).toBe(true)

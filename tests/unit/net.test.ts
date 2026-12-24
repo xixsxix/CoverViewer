@@ -282,6 +282,61 @@ describe('fetchStream: 이어받기', () => {
   })
 })
 
+describe('checkLatest: 덤프 목록과 HTTP 오류', () => {
+  it('다른 링크 형식에서도 허용된 최신 파일과 크기를 찾는다', () => {
+    const page = [
+      '<a href="https://s3.example.wasabisys.com/db/r18dotdev_dump_2026-10-06.sql.gz">old</a> (1 GB)',
+      "<a class='download' HREF = 'https://s3.example.wasabisys.com/db/r18dotdev_dump_2026-10-13.sql.gz?x=1&amp;y=2'><span>new</span></a> (2 GB)",
+      '<a href="https://untrusted.example/r18dotdev_dump_2026-10-20.sql.gz">ignore</a>',
+      '<a href="https://user:pass@r18.dev/r18dotdev_dump_2026-10-27.sql.gz">ignore</a>',
+    ].join('\n')
+    expect(dump.parseDumpsPage(page)).toEqual({
+      url: 'https://s3.example.wasabisys.com/db/r18dotdev_dump_2026-10-13.sql.gz?x=1&y=2',
+      date: '2026-10-13',
+      sizeText: '2 GB',
+    })
+  })
+
+  it('상대 링크와 기존 latest 대체 주소를 지원한다', async () => {
+    expect(dump.parseDumpsPage('<a href="/files/r18dotdev_dump_2026-10-13.sql.gz">dump</a>')).toEqual({
+      url: 'https://r18.dev/files/r18dotdev_dump_2026-10-13.sql.gz',
+      date: '2026-10-13',
+      sizeText: null,
+    })
+    respond = () => new Response('목록 없음')
+    expect(await dump.checkLatest()).toEqual({ url: 'https://r18.dev/dumps/latest', date: null, sizeText: null })
+    expect(calls).toHaveLength(1)
+  })
+
+  it('목록 403이면 다운로드로 넘어가지 않고 단계와 호스트를 알려 준다', async () => {
+    respond = () => new Response('Forbidden', { status: 403 })
+    await expect(dump.checkLatest()).rejects.toMatchObject({
+      status: 403,
+      message: expect.stringContaining('덤프 목록 확인 실패 (r18.dev, HTTP 403)'),
+    })
+    expect(calls).toHaveLength(1)
+    expect(net.gate.inFlight('r18.dev')).toBe(0)
+  })
+
+  it('다운로드 403이면 응답 호스트만 표시하고 서명 쿼리를 숨긴다', async () => {
+    const dest = path.join(tmpDir('net-dump-403-'), 'dump.sql.gz')
+    respond = () => {
+      const res = new Response('Forbidden', { status: 403 })
+      Object.defineProperty(res, 'url', { value: 'https://s3.example.wasabisys.com/db/file.gz?signature=secret' })
+      return res
+    }
+    const err = await dump.downloadDump(dump.DUMPS_PAGE + '/latest', dest, () => {}, new AbortController().signal).catch((e: unknown) => e)
+    expect(err).toBeInstanceOf(net.HttpError)
+    expect((err as Error).message).toContain('덤프 파일 다운로드 실패 (s3.example.wasabisys.com, HTTP 403)')
+    expect((err as Error).message).not.toContain('signature')
+    expect((err as Error).message).not.toContain('secret')
+    expect(calls).toHaveLength(1)
+    expect(fs.existsSync(dest)).toBe(false)
+    expect(fs.existsSync(dest + '.part')).toBe(false)
+    expect(net.gate.inFlight('r18.dev')).toBe(0)
+  })
+})
+
 describe('downloadDump: 가짜 fetch로', () => {
   const URL = 'https://r18.dev/dumps/r18dotdev_dump_2026-10-06.sql.gz'
   const GZ = new Uint8Array([0x1f, 0x8b, 8, 0, 1, 2, 3, 4])

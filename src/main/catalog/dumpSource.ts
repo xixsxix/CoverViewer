@@ -2,17 +2,28 @@
 // 목록 페이지를 한 번 읽어 최신 파일을 고르고, 파일은 Wasabi S3에서 한 번에 받는다.
 import fs from 'node:fs'
 import type { DumpInfo } from '@shared/types'
-import { fetchStream, fetchText } from '../net'
+import { fetchStream, fetchText, HttpError } from '../net'
 
 export const DUMPS_PAGE = 'https://r18.dev/dumps'
 const LATEST = 'https://r18.dev/dumps/latest'
 
 export function parseDumpsPage(html: string): DumpInfo | null {
-  const re = /href="(https:\/\/[^"]+\/r18dotdev_dump_(\d{4}-\d{2}-\d{2})\.sql\.gz)"[^>]*>[^<]*<\/a>\s*(?:\(([^)]+)\))?/g
+  // 링크의 따옴표, 속성 순서, 줄바꿈·중첩 태그가 바뀌어도 파일 이름으로 판단한다.
+  const anchors = /<a\b([^>]*)>[\s\S]*?<\/a\s*>\s*(?:\(([^<)]+)\))?/gi
   let best: DumpInfo | null = null
-  for (const m of html.matchAll(re)) {
-    if (!allowedDumpUrl(m[1])) continue
-    if (!best || (best.date ?? '') < m[2]) best = { url: m[1], date: m[2], sizeText: m[3]?.trim() ?? null }
+  for (const m of html.matchAll(anchors)) {
+    const href = /(?:^|\s)href\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[1])
+    if (!href) continue
+    let url: URL
+    try {
+      const raw = (href[1] ?? href[2]).replace(/&(?:amp|#38|#x26);/gi, '&')
+      url = new URL(raw, DUMPS_PAGE)
+    } catch {
+      continue
+    }
+    if (!allowedDumpUrl(url.href)) continue
+    const date = /\/r18dotdev_dump_(\d{4}-\d{2}-\d{2})\.sql\.gz$/.exec(url.pathname)?.[1]
+    if (date && (!best || (best.date ?? '') < date)) best = { url: url.href, date, sizeText: m[2]?.trim() ?? null }
   }
   return best
 }
@@ -25,16 +36,28 @@ export function dumpDateFromName(name: string): string | null {
 export function allowedDumpUrl(url: string): boolean {
   try {
     const u = new URL(url)
-    return u.protocol === 'https:' && (u.hostname === 'r18.dev' || u.hostname.endsWith('.wasabisys.com'))
+    return u.protocol === 'https:' && !u.username && !u.password && (u.hostname === 'r18.dev' || u.hostname.endsWith('.wasabisys.com'))
   } catch {
     return false
   }
 }
 
+/** HTTP 오류의 단계와 응답 호스트를 표시한다. 전체 URL(서명·쿼리)은 표시하지 않는다. */
+function dumpHttpError(e: unknown, stage: string, url: string): unknown {
+  if (!(e instanceof HttpError)) return e
+  const host = e.responseHost ?? new URL(url).hostname
+  const detail = e.status === 403 ? '서버가 요청을 거부했습니다. 잠시 후 다시 시도하거나 이미 받은 덤프 파일을 선택하세요.' : e.message
+  return new HttpError(e.status, `${stage} (${host}, HTTP ${e.status}): ${detail}`, host)
+}
+
 /** 목록 페이지 한 번 요청. 해석하지 못하면 "latest" 주소 (날짜 모름). */
 export async function checkLatest(): Promise<DumpInfo> {
-  const html = await fetchText(DUMPS_PAGE, { timeoutMs: 30_000 })
-  return parseDumpsPage(html) ?? { url: LATEST, date: null, sizeText: null }
+  try {
+    const html = await fetchText(DUMPS_PAGE, { timeoutMs: 30_000 })
+    return parseDumpsPage(html) ?? { url: LATEST, date: null, sizeText: null }
+  } catch (e) {
+    throw dumpHttpError(e, '덤프 목록 확인 실패', DUMPS_PAGE)
+  }
 }
 
 /**
@@ -91,7 +114,7 @@ export async function downloadDump(url: string, dest: string, onProgress: (bytes
   } catch (e) {
     if (signal.aborted) throw new Error('취소했습니다')
     if (stalled) throw new Error('서버 응답이 멈췄습니다. 다시 누르면 받은 데까지 이어받습니다')
-    throw e
+    throw dumpHttpError(e, '덤프 파일 다운로드 실패', url)
   } finally {
     clearTimeout(stallTimer)
     signal.removeEventListener('abort', onAbort)

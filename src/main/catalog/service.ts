@@ -448,6 +448,7 @@ export class CatalogService {
       else this.changed()
       return latest
     } catch (e) {
+      logError('작품 데이터 목록 확인 실패', e)
       this.state.set(afterCheckFailed(this.state.get(), Date.now(), quiet))
       if (!quiet) this.setJob({ phase: 'error', bytes: 0, total: 0, message: `확인하지 못했습니다: ${errText(e)}`, startedAt: Date.now() })
       throw e
@@ -512,6 +513,7 @@ export class CatalogService {
 
   private finishWithError(e: unknown, started: number): void {
     const canceled = (e as { canceled?: boolean }).canceled || this.abort?.signal.aborted
+    if (!canceled) logError(`작품 데이터 작업 실패 (${this.job?.phase ?? 'unknown'})`, e)
     this.setJob({ phase: canceled ? 'canceled' : 'error', bytes: 0, total: 0, message: canceled ? '취소했습니다' : errText(e), startedAt: started })
   }
 

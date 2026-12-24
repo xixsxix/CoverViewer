@@ -17,6 +17,7 @@ export class HttpError extends Error {
   constructor(
     public status: number,
     message: string,
+    public responseHost?: string,
   ) {
     super(message)
   }
@@ -98,13 +99,22 @@ function checkCooling(host: string): void {
   if (ms > 0) throw new HttpError(429, `${host} 서버가 요청을 줄여 달라고 해서 ${Math.ceil(ms / 60_000)}분 동안 쉽니다`)
 }
 
+/** 응답을 보낸 호스트만 기록한다. 경로·쿼리·인증 정보는 기록하지 않는다. */
+function responseHost(res: Response, fallback: string): string {
+  try {
+    return new URL(res.url).hostname || fallback
+  } catch {
+    return fallback
+  }
+}
+
 /** 429·503이면 그 서버를 쉬게 하고(Retry-After가 있으면 그 시간만큼) 응답을 버린 뒤 HttpError를 던진다. */
 function rejectIfThrottled(host: string, res: Response): void {
   if (res.status !== 429 && res.status !== 503) return
   const retry = Number(res.headers.get('retry-after'))
   gate.cool(host, Number.isFinite(retry) && retry > 0 ? Math.min(retry * 1000, 60 * 60_000) : COOL_MS)
   res.body?.cancel().catch(() => {})
-  throw new HttpError(res.status, `${host} 서버가 요청을 줄여 달라고 했습니다 (HTTP ${res.status})`)
+  throw new HttpError(res.status, `${host} 서버가 요청을 줄여 달라고 했습니다 (HTTP ${res.status})`, responseHost(res, host))
 }
 
 /** 요청 하나. 응답 상태가 429·503이면 그 서버를 쉬게 한다. */
@@ -136,7 +146,7 @@ export async function fetchBytes(url: string, opts: FetchOptions = {}): Promise<
   const res = await request(url, opts)
   if (!res.ok) {
     res.body?.cancel().catch(() => {})
-    throw new HttpError(res.status, `HTTP ${res.status}`)
+    throw new HttpError(res.status, `HTTP ${res.status}`, responseHost(res, new URL(url).hostname))
   }
   const data = new Uint8Array(await res.arrayBuffer())
   return { data, finalUrl: res.url || url, type: res.headers.get('content-type') ?? '' }
@@ -213,7 +223,7 @@ export async function fetchStream(url: string, opts: FetchOptions & { from?: num
     rejectIfThrottled(host, res)
     if (!res.ok) {
       res.body?.cancel().catch(() => {})
-      throw new HttpError(res.status, `HTTP ${res.status}`)
+      throw new HttpError(res.status, `HTTP ${res.status}`, responseHost(res, host))
     }
     if (!res.body) {
       release()

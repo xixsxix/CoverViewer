@@ -159,8 +159,12 @@ function main(): void {
     notices.add(restoreNotice(restored, userData))
     if (settings.get().pinEnabled !== pin.enabled) settings.set({ ...settings.get(), pinEnabled: pin.enabled })
 
-    const applyProxy = (proxy: string) => void session.defaultSession.setProxy(proxy ? { proxyRules: proxy } : { mode: 'system' }).catch(() => {})
-    applyProxy(settings.get().proxy)
+    const applyProxy = (proxy: string) =>
+      session.defaultSession.setProxy(proxy ? { proxyRules: proxy } : { mode: 'system' }).catch(() => {
+        // 프록시 값에는 인증 정보가 있을 수 있으므로 로그에 남기지 않는다.
+        logError('네트워크 설정', new Error('프록시 설정을 적용하지 못했습니다'))
+      })
+    await applyProxy(settings.get().proxy)
 
     // ---------- 한글 제목 ----------
     // 번역한 한국어 제목. 작품 데이터와 따로 두어 매주 데이터를 바꿔도 남는다.
