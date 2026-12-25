@@ -46,7 +46,8 @@ export function OrganizeSettings() {
     <section className="card-box organize-settings">
       <h3>배우별 영상 정리</h3>
       <p className="muted small">
-        작품 DB의 배우 ID와 한글 이름으로 폴더를 만들고 영상을 정리합니다. 직접 고친 한글 이름을 우선합니다. 자동 정리는 켠 뒤 새로 감지한 영상만 대상으로 합니다.
+        작품 DB의 배우 ID와 한글 이름으로 폴더를 만들고 영상을 정리합니다. 직접 고친 한글 이름을 우선합니다. 단독 배우 폴더에는 항상 [배우 ID]를 붙입니다. incoming 대기 폴더는 앱을
+        켤 때 기존 영상까지 자동 정리합니다.
       </p>
       <div className="organize-grid">
         <label>
@@ -62,7 +63,7 @@ export function OrganizeSettings() {
         </label>
         <label>
           원본 하위 경로
-          <input disabled={busy} value={options.sourceDir} placeholder="비우면 등록 폴더 전체" onChange={(e) => update({ sourceDir: e.target.value })} />
+          <input disabled={busy} value={options.sourceDir} placeholder="예: incoming (대기 폴더)" onChange={(e) => update({ sourceDir: e.target.value })} />
         </label>
         <label>
           정리 대상 영상 폴더
@@ -89,12 +90,13 @@ export function OrganizeSettings() {
           <input disabled={busy} type="checkbox" checked={options.cross} onChange={(e) => update({ cross: e.target.checked })} /> 다른 드라이브 이동 허용 (검증 후 원본 삭제)
         </label>
         <label className="check">
-          <input disabled={busy} type="checkbox" checked={options.enabled} onChange={(e) => update({ enabled: e.target.checked })} /> 신규 영상 자동 정리
+          <input disabled={busy} type="checkbox" checked={options.enabled} onChange={(e) => update({ enabled: e.target.checked })} /> 영상 자동 정리
         </label>
       </div>
       <p className="muted small">
-        원본과 정리 대상이 같으면 그 폴더 바로 아래 영상만 이동하므로 기존 하위 폴더는 건드리지 않습니다. 다수 출연은 별도 폴더로 정리합니다. 다운로드 중인 파일, qBittorrent 저장
-        폴더, 품번·배우 불명, 한글 이름 확인 불가, 기존 일본어 배우 폴더, 이름 충돌은 건너뜁니다. 자막 이름도 함께 변경하며 옮긴 기록에서 되돌릴 수 있습니다.
+        같은 등록 폴더의 incoming을 원본으로, 그 상위 폴더를 정리 대상으로 지정하면 기존 대기 영상도 정리하며 DB 정보가 없거나 이름 충돌이 있는 영상은 미분류 폴더로 보냅니다. 그 외
+        자동 정리는 켠 뒤 새로 감지한 영상만 처리합니다. 기존 하위 폴더, 다운로드 중인 파일, qBittorrent 저장 폴더와 안전하게 옮길 수 없는 파일은 보호합니다. 자막도 함께 이동하며
+        옮긴 기록에서 되돌릴 수 있습니다.
       </p>
       <div className="filterbar">
         <button
@@ -102,7 +104,16 @@ export function OrganizeSettings() {
           disabled={busy || !dirty}
           onClick={() =>
             void perform(async () => {
-              if (options.enabled && !saved?.enabled && !(await confirm('신규 영상의 자동 이동과 파일명 변경을 켤까요?'))) return
+              if (
+                options.enabled &&
+                (!saved?.enabled ||
+                  options.sourceDir !== saved.sourceDir ||
+                  options.targetDir !== saved.targetDir ||
+                  options.sourceRoot !== saved.sourceRoot ||
+                  options.targetRoot !== saved.targetRoot) &&
+                !(await confirm('영상 자동 이동과 파일명 변경을 켤까요? incoming 대기 폴더의 기존 영상도 이동합니다.'))
+              )
+                return
               setOptions((await api.setOptions({ organize: options })).organize ?? DEFAULT_ORGANIZE)
               setMessage('정리 설정을 저장했습니다.')
             })
@@ -142,7 +153,9 @@ export function OrganizeSettings() {
             {(all ? preview.rows : preview.rows.slice(0, 30)).map((r) => (
               <div key={r.id}>
                 <div>{r.from}</div>
-                <div className={r.reason ? 'muted small' : 'small'}>{r.reason ? '건너뜀: ' + r.reason : '→ ' + r.to + (r.cross ? ' (다른 드라이브)' : '')}</div>
+                <div className={r.reason ? 'muted small' : 'small'}>
+                  {r.reason ? '건너뜀: ' + r.reason : '→ ' + r.to + (r.note ? ' (' + r.note + ')' : '') + (r.cross ? ' (다른 드라이브)' : '')}
+                </div>
               </div>
             ))}
           </div>

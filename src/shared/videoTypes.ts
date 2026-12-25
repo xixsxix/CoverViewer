@@ -181,6 +181,8 @@ export interface OrganizeRow {
   from: string
   to: string
   reason: string | null
+  /** 이동 가능하지만 미분류로 보내는 이유 */
+  note?: string
   cross: boolean
 }
 export interface OrganizePreview {

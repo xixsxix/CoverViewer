@@ -9,6 +9,7 @@
 //   subtitles 자막 만들기 (자막 없는 영상을 AutoSubtitle 창의 대기열로)
 //   move 옮기기 (잘라내기, 등록한 영상 폴더 안으로. 역할별로 move/에 나눴다. 공용 파일 도구는 fileOps)
 //   listing 화면에 보낼 목록 (영상 정보·썸네일·저장 폴더 표시를 붙인다)
+import fs from 'node:fs'
 import path from 'node:path'
 import type { Worker } from 'node:worker_threads'
 import type { StartupNotices } from '../startupNotices'
@@ -54,7 +55,7 @@ import { appendLog, VIDEOS_LOG_MAX } from '../appLog'
 import { DATA, VIDEO_FILES } from '../dataFiles'
 import { JsonStore } from '../jsonStore'
 import { pendingWorkReason } from '../restore'
-import { actorGroups, locations, planOrganize } from './organize'
+import { actorGroups, isOrganizeInbox, locations, planOrganize } from './organize'
 import { moveOrganized } from './move'
 import type { CatalogFile } from './catalogReader'
 import { codeNamesBusy, discardCodeNamePending, planCodeNames, recoverCodeNames, runCodeNames, undoCodeNames, type CodeNameEnv } from './codeNames'
@@ -272,6 +273,7 @@ export class VideoService {
   private notices: string[] = []
   private organizeTimer: NodeJS.Timeout | null = null
   private autoOrganizing = false
+  private closing = false
 
   constructor(private deps: VideoServiceDeps) {
     this.store = new VideoStore(deps.dir)
@@ -333,7 +335,11 @@ export class VideoService {
     this.media.updateTargets()
     this.scanner.updateWatcher()
     // 첫 훑기가 끝나면 PotPlayer에서 바로 연 재생을 읽는다 (그새 받은 파일도 목록에 들어온 뒤에)
-    void this.scanner.scan().finally(() => void this.syncPotPlayer(true))
+    void this.scanner.scan().finally(() => {
+      void this.syncPotPlayer(true)
+      const o = this.store.state.get().options.organize
+      if (o?.enabled && isOrganizeInbox(o)) void this.organizeTick()
+    })
     this.scanner.startDriveTimer()
     this.ratingQueue.start()
     this.armOrganizer()
@@ -751,19 +757,28 @@ export class VideoService {
     if (this.organizeTimer) clearInterval(this.organizeTimer)
     this.organizeTimer = null
     if (this.store.state.get().options.organize?.enabled) {
-      this.organizeTimer = setInterval(() => void this.organizeTick(), 60_000)
+      this.organizeTimer = setInterval(() => void this.organizeTick(true), 60_000)
       this.organizeTimer.unref()
     }
   }
-  private async organizeTick() {
+  private async organizeTick(refreshInbox = false) {
     const o = this.store.state.get().options.organize
-    if (!o?.enabled || !o.since || this.autoOrganizing || this.scanner.scanning) return
+    if (!o?.enabled || !o.since || this.closing || this.autoOrganizing || this.scanner.scanning) return
+    this.autoOrganizing = true
     try {
       assertFilesFree('move')
       this.checkOrganizerQbit()
       const env = this.moveEnv()
+      if (refreshInbox && isOrganizeInbox(o)) {
+        // NAS에서 받은 파일은 qBittorrent 감시 대상이 아니다. 대기 폴더가 비어 있지 않을 때만 다시 훑는다.
+        const { source } = locations(this.ctx, o, env)
+        if (!fs.readdirSync(source.abs).length) return
+        await this.scanner.scan([o.sourceRoot])
+        if (this.closing || this.store.state.get().options.organize !== o) return
+        assertFilesFree('move')
+        this.checkOrganizerQbit()
+      }
       if (!planOrganize(this.ctx, o, env, true).items.length) return
-      this.autoOrganizing = true
       const result = await moveOrganized(this.ctx, env, () => {
         if (this.store.state.get().options.organize !== o) return []
         this.checkOrganizerQbit()
@@ -870,6 +885,7 @@ export class VideoService {
   }
 
   async close(): Promise<void> {
+    this.closing = true
     if (this.organizeTimer) clearInterval(this.organizeTimer)
     this.organizeTimer = null
     if (this.autoOrganizing) cancelMove()

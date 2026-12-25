@@ -36,8 +36,8 @@ describe('배우별 정리', () => {
       expect(p.count, p.rows.map((r) => JSON.stringify(r)).join('\n')).toBe(2)
       const r = await t.svc.organizeRun(p.token)
       expect(r.moved, r.failed.map((f) => f.reason).join(';')).toBe(2)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 4K - 야마다 하나코 ㅁㅁ.mp4'))).toBe(true)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 4K - 야마다 하나코 ㅁㅁ.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코 [10]', 'SSIS-001 4K - 야마다 하나코 ㅁㅁ.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코 [10]', 'SSIS-001 4K - 야마다 하나코 ㅁㅁ.ko.srt'))).toBe(true)
       expect(fs.existsSync(path.join(t.lib, 'sorted', '다수 출연 작품', 'SSIS-002 - 야마다 하나코 & 타나카 타로.mp4'))).toBe(true)
       expect(fs.existsSync(path.join(t.lib, 'in', 'ABP-721.mp4'))).toBe(true)
       expect((await t.svc.undoMove(r.batch!)).moved).toBe(2)
@@ -50,13 +50,13 @@ describe('배우별 정리', () => {
   it('같은 이름 충돌 및 미리 보기 이후 변경 거절', async () => {
     const t = await setup('organize-conflict', (a) => {
       touch(a, 'in/SSIS-001.mp4')
-      touch(a, 'sorted/야마다 하나코/SSIS-001 - 야마다 하나코.mp4')
+      touch(a, 'sorted/야마다 하나코 [10]/SSIS-001 - 야마다 하나코.mp4')
     })
     try {
       cast(t)
       configure(t)
       expect(t.svc.organizePreview().count).toBe(0)
-      fs.unlinkSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.mp4'))
+      fs.unlinkSync(path.join(t.lib, 'sorted', '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.mp4'))
       const p = t.svc.organizePreview()
       expect(p.count).toBe(1)
       touch(t.lib, 'in/SSIS-001.mp4', 9)
@@ -85,7 +85,7 @@ describe('배우별 정리', () => {
       expect(p.count).toBe(1)
       const r = await t.svc.organizeRun(p.token)
       expect(r).toMatchObject({ moved: 1, copied: 1, failed: [] })
-      expect(fs.existsSync(path.join(t.lib2, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib2, 'sorted', '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
       expect((await t.svc.undoMove(r.batch!)).moved).toBe(1)
       expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001.ko.srt'))).toBe(true)
     } finally {
@@ -145,7 +145,7 @@ describe('배우별 정리', () => {
       db2.close()
       await t.svc.scan()
       expect((await t.svc.organizeRun(t.svc.organizePreview().token)).moved).toBe(1)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'IPX-997 - 야마다 하나코.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코 [10]', 'IPX-997 - 야마다 하나코.mp4'))).toBe(true)
     } finally {
       await t.close()
     }
@@ -173,7 +173,7 @@ describe('배우별 정리', () => {
       spy.mockRestore()
       await t.close()
       t = await reopen(t)
-      expect(fs.existsSync(path.join(t.lib2, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib2, 'sorted', '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
       expect(t.svc.moveJournal()).toBeNull()
     } finally {
       vi.restoreAllMocks()
@@ -200,7 +200,7 @@ describe('배우별 정리', () => {
       await t.close()
       t = await reopen(t)
       expect(t.svc.moveJournal()).toBeNull()
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
       expect((await t.svc.undoMove(r.batch!)).moved).toBe(1)
       expect(fs.existsSync(path.join(t.lib, 'in', 'SSIS-001.ko.srt'))).toBe(true)
     } finally {
@@ -230,7 +230,7 @@ describe('배우별 정리', () => {
       const preview = t.svc.organizePreview()
       expect(preview.count).toBe(1)
       expect((await t.svc.organizeRun(preview.token)).moved).toBe(1)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '사용자 이름', 'SSIS-001 - 사용자 이름.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '사용자 이름 [10]', 'SSIS-001 - 사용자 이름.mp4'))).toBe(true)
       expect(fs.existsSync(path.join(t.lib, 'in', 'ABP-721.mp4'))).toBe(true)
     } finally {
       await t.close()
@@ -278,7 +278,7 @@ describe('배우별 정리', () => {
       const p = t.svc.organizePreview()
       expect(p.count).toBe(1)
       expect((await t.svc.organizeRun(p.token)).moved).toBe(1)
-      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코', 'SSIS-001 - 야마다 하나코.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'sorted', '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.mp4'))).toBe(true)
       expect(fs.existsSync(path.join(t.lib, 'IPX-997.mp4'))).toBe(true)
     } finally {
       await t.close()
@@ -297,10 +297,10 @@ describe('배우별 정리', () => {
       const p = t.svc.organizePreview()
       expect(p.count).toBe(1)
       expect(p.rows).toHaveLength(1)
-      expect(p.rows[0].to).toBe(path.join(t.lib, '야마다 하나코', 'SSIS-001 - 야마다 하나코.mp4'))
+      expect(p.rows[0].to).toBe(path.join(t.lib, '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.mp4'))
       const r = await t.svc.organizeRun(p.token)
       expect(r.moved).toBe(1)
-      expect(fs.existsSync(path.join(t.lib, '야마다 하나코', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
       expect(fs.existsSync(path.join(t.lib, '야마다 하나코', 'IPX-997.mp4'))).toBe(true)
       expect(fs.existsSync(path.join(t.lib, '기타 폴더', 'SSIS-002.mp4'))).toBe(true)
       expect(t.svc.organizePreview().count).toBe(0)
@@ -332,6 +332,86 @@ describe('배우별 정리', () => {
       await t.svc['organizeTick']()
       expect(t.svc.moves()).toHaveLength(1)
       expect(fs.existsSync(path.join(t.lib, 'SSIS-002.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('incoming에서 상위 폴더로 배우별 및 미분류 이동, 다른 폴더 보호, 자막과 이름 충돌 보존', async () => {
+    const t = await setup('organize-incoming', (a) => {
+      touch(a, 'incoming/SSIS-001.mp4')
+      touch(a, 'incoming/SSIS-001.ko.srt')
+      touch(a, 'incoming/묶음/SSIS-002.mp4')
+      touch(a, 'incoming/ABP-721.mp4')
+      touch(a, 'incoming/ABP-721.srt')
+      touch(a, 'incoming/unknown.mp4')
+      touch(a, '미분류/unknown.mp4', 7)
+      touch(a, '미분류/other.mp4')
+      touch(a, '기타 폴더/IPX-997.mp4')
+      touch(a, 'incoming/아직 받는 중.mp4')
+      fs.utimesSync(path.join(a, 'incoming', '아직 받는 중.mp4'), new Date(), new Date())
+    })
+    try {
+      cast(t)
+      configure(t, { sourceDir: 'incoming', targetDir: '', enabled: true })
+      const p = t.svc.organizePreview()
+      expect(p.count, JSON.stringify(p.rows)).toBe(4)
+      expect(p.rows.filter((r) => r.note)).toHaveLength(2)
+      await t.svc['organizeTick']()
+      expect(t.svc.moves()).toHaveLength(4)
+      expect(fs.existsSync(path.join(t.lib, '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.ko.srt'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '다수 출연 작품', 'SSIS-002 - 야마다 하나코 & 타나카 타로.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '미분류', 'ABP-721.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '미분류', 'ABP-721.srt'))).toBe(true)
+      expect(fs.statSync(path.join(t.lib, '미분류', 'unknown.mp4')).size).toBe(7)
+      expect(fs.existsSync(path.join(t.lib, '미분류', '중복 2', 'unknown.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, 'incoming', '아직 받는 중.mp4'))).toBe(true)
+      expect(fs.existsSync(path.join(t.lib, '기타 폴더', 'IPX-997.mp4'))).toBe(true)
+      await t.svc['organizeTick'](true)
+      expect(t.svc.moves()).toHaveLength(4)
+    } finally {
+      await t.close()
+    }
+  })
+  it('incoming 시작 시 기존 대기 영상 처리하고 실행 중 다른 프로그램에서 들어온 영상도 다시 훑는다', async () => {
+    let t = await setup('organize-incoming-start', (a) => touch(a, 'incoming/SSIS-001.mp4'))
+    try {
+      cast(t)
+      configure(t, { sourceDir: 'incoming', targetDir: '', enabled: true })
+      await t.close()
+      t = await reopen(t)
+      await vi.waitFor(() => expect(t.svc.moves()).toHaveLength(1), { timeout: 10000 })
+      expect(fs.existsSync(path.join(t.lib, '야마다 하나코 [10]', 'SSIS-001 - 야마다 하나코.mp4'))).toBe(true)
+      await vi.waitFor(() => expect(t.svc['autoOrganizing']).toBe(false), { timeout: 10000 })
+      touch(t.lib, 'incoming/new unknown.mp4')
+      await t.svc['organizeTick'](true)
+      expect(fs.existsSync(path.join(t.lib, '미분류', 'new unknown.mp4'))).toBe(true)
+      const m = t.svc.moves().find((m) => m.to[1].includes('new unknown.mp4'))!
+      expect((await t.svc.undoMove(m.batch)).moved).toBe(1)
+      await t.svc['organizeTick'](true)
+      expect(fs.existsSync(path.join(t.lib, 'incoming', 'new unknown.mp4'))).toBe(true)
+    } finally {
+      await t.close()
+    }
+  })
+  it('incoming DB를 사용할 수 없거나 qBittorrent 저장 폴더일 때는 미분류로 보내지 않는다', async () => {
+    const t = await setup('organize-incoming-protect', (a) => touch(a, 'incoming/unknown.mp4'))
+    try {
+      cast(t)
+      configure(t, { sourceDir: 'incoming', targetDir: '', enabled: true })
+      t.svc['deps'].qbit = () => ({ save: path.join(t.lib, 'incoming'), temp: null })
+      expect(t.svc.organizePreview().count).toBe(0)
+      t.svc['deps'].qbit = () => ({ save: null, temp: null })
+      const db = path.join(t.dir, 'catalog.db')
+      const offline = path.join(t.dir, 'catalog-offline.db')
+      fs.renameSync(db, offline)
+      try {
+        expect(() => t.svc.organizePreview()).toThrow(/작품 데이터/)
+        await t.svc['organizeTick']()
+        expect(fs.existsSync(path.join(t.lib, 'incoming', 'unknown.mp4'))).toBe(true)
+        expect(t.svc.moves()).toHaveLength(0)
+      } finally {
+        fs.renameSync(offline, db)
+      }
     } finally {
       await t.close()
     }

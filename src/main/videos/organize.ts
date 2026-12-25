@@ -16,6 +16,21 @@ import { subIdentity, checkSubFile } from './move/subtitles'
 import { resolveTarget } from './move/target'
 
 const within = (p: string, base: string) => sameFile(p, base) || isInside(p, base)
+const INBOX = 'incoming'
+const UNCLASSIFIED = '미분류'
+/** 같은 등록 폴더 아래 incoming -> 그 직속 상위 폴더. 다른 상위 폴더 이동은 여전히 금지한다. */
+export function isOrganizeInbox(o: OrganizeOptions): boolean {
+  const source = o.sourceDir
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase()
+  const target = o.targetDir
+    .replace(/\\/g, '/')
+    .replace(/^\/+|\/+$/g, '')
+    .toLowerCase()
+  return !!o.sourceRoot && o.sourceRoot === o.targetRoot && source === (target ? target + '/' : '') + INBOX
+}
+class Unclassified extends Error {}
 const safeName = (s: string) => {
   const n = s
     .normalize('NFC')
@@ -84,13 +99,15 @@ export function locations(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv) {
   // 원본의 상위 폴더는 여전히 거절 (기존 정리·미정리 폴더가 뒤섞이지 않도록).
   const sameFolder = sameFile(source.abs, target.abs)
   if (sameFolder && source.root.id !== target.root.id) throw new Error('같은 경로는 같은 등록 영상 폴더를 선택하세요')
-  if (!sameFolder && within(source.abs, target.abs)) throw new Error('정리 대상은 원본의 상위 폴더일 수 없습니다')
+  const inbox = isOrganizeInbox(o) && sameFile(path.dirname(source.abs), target.abs)
+  if (!sameFolder && !inbox && within(source.abs, target.abs)) throw new Error('정리 대상은 원본의 상위 폴더일 수 없습니다')
   if (target.notes.some((n) => n.includes('품번 없는 폴더'))) throw new Error('품번 없는 폴더에는 정리하지 않습니다')
-  return { source, target, q, sameFolder }
+  return { source, target, q, sameFolder, inbox }
 }
 
 export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, automatic = false): { preview: OrganizePreview; items: Item[]; homes: Record<string, string> } {
-  const { source, target, q, sameFolder } = locations(ctx, o, env)
+  const { source, target, q, sameFolder, inbox } = locations(ctx, o, env)
+  if (inbox && source.root.error) throw new Error('대기 폴더 훑기에 오류가 있어 이동하지 않습니다')
   if (ctx.catalog.busy) throw new Error('작품 데이터를 갱신 중입니다')
   const reader = openCatalogReader(ctx.catalog)
   if (!reader) throw new Error('작품 데이터를 먼저 받아 주세요')
@@ -112,10 +129,13 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
     const files = (ctx.store.index.get()[o.sourceRoot] ?? []).filter((f) => {
       const abs = path.join(source.base, f.rel)
       // 같은 경로: 바로 아래 파일만. 이미 만들어 둔 배우 폴더/다른 하위 폴더는 일절 건드리지 않는다.
-      return sameFolder ? sameFile(path.dirname(abs), source.abs) : within(abs, source.abs) && !within(abs, target.abs)
+      return sameFolder ? sameFile(path.dirname(abs), source.abs) : within(abs, source.abs) && (inbox || !within(abs, target.abs))
     })
     for (const f of files) {
-      if (automatic && (!(f.firstSeen && f.firstSeen >= o.since) || undone.has([f.root, f.rel].join('|').toLowerCase()) || ctx.store.state.get().organizeUndo?.includes(f.id)))
+      if (
+        automatic &&
+        ((!inbox && !(f.firstSeen && f.firstSeen >= o.since)) || undone.has([f.root, f.rel].join('|').toLowerCase()) || ctx.store.state.get().organizeUndo?.includes(f.id))
+      )
         continue
       if (items.length >= MAX_MOVE) {
         remaining++
@@ -129,7 +149,7 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
       }
       try {
         const abs = row.from
-        if (!f.code || f.kind !== 'catalog' || f.review || f.dvd) throw new Error('DB에서 확인된 단일 품번이 아닙니다')
+        if (f.dvd) throw new Error('DVD 폴더는 자동으로 이동하지 않습니다')
         if (saved(abs) || (q.temp && within(abs, q.temp))) throw new Error('qBittorrent 저장/다운로드 폴더')
         const st = fs.statSync(abs)
         if (!st.isFile() || st.size !== f.size || Math.abs(st.mtimeMs - f.mtime) > 2000 || Date.now() - st.mtimeMs < 90_000) throw new Error('아직 파일이 안정되지 않았습니다')
@@ -138,54 +158,88 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
         if (f.identity && Object.keys(identity).some((k) => identity[k as keyof typeof identity] !== f.identity![k as keyof typeof identity]))
           throw new Error('파일이 다시 훑기 전 바뀌었습니다')
         checkSubFile(ctx, f.root, f.rel, identity, f.size)
-        let people = cache.get(f.code)
-        if (!people) {
-          const work = reader.work(f.code)
-          people = work ? reader.people(work.id, overrides) : []
-          cache.set(f.code, people)
-        }
-        const actors = [...new Map(people.map((p) => [p.id, p])).values()]
-        if (!actors.length || actors.some((p) => !p.originalName && !p.koreanName)) throw new Error('출연자 DB 정보 없음')
-        if (actors.some((p) => !p.koreanName)) throw new Error('한글 배우 이름을 확인할 수 없습니다 (배우 이름 수정 후 다시 계획하세요)')
-        let folder = actors.length === 1 ? safeName(actors[0].koreanName!) : '다수 출연 작품'
-        let singleName = actors[0].koreanName!
-        const homeKey = JSON.stringify([o.targetRoot, target.rel, actors[0].id])
-        if (actors.length === 1) {
-          if (reader.ambiguousName(singleName, overrides) || folder === '다수 출연 작품') folder = safeName(folder + ' [' + actors[0].id + ']')
-          const previous = homes[homeKey]
-          if (previous) {
-            if (previous !== safeName(previous)) throw new Error('저장된 배우 폴더 이름이 올바르지 않습니다')
-            const oldName = koreanFolderName(previous.replace(/ \[\d+\]$/, ''))
-            if (oldName) {
-              // 정리된 한글 폴더 ID는 이후 표기 수정과 무관하게 유지한다.
-              folder = previous
-              singleName = oldName
-            } else {
-              // 이전 판의 일본어 폴더를 묵시적으로 옮기거나 나누지 않는다.
-              const old = path.join(target.abs, previous)
-              const st = fs.lstatSync(old, { throwIfNoEntry: false })
-              if (st && (!st.isDirectory() || st.isSymbolicLink() || fs.readdirSync(old).length))
-                throw new Error('기존 일본어 배우 폴더가 있어 보류합니다 (옮긴 기록을 되돌린 뒤 다시 정리하세요)')
-            }
+        let folder: string
+        let name: string
+        let homeKey: string | undefined
+        let note: string | undefined
+        try {
+          if (!f.code || f.kind !== 'catalog' || f.review) throw new Unclassified('DB에서 확인된 단일 품번이 아닙니다')
+          let people = cache.get(f.code)
+          if (!people) {
+            const work = reader.work(f.code)
+            people = work ? reader.people(work.id, overrides) : []
+            cache.set(f.code, people)
           }
-          // 저장된 ID별 폴더는 같은 부모의 직접 하위 폴더에서만 사용한다.
-          if (folder !== safeName(folder)) throw new Error('저장된 배우 폴더 이름이 올바르지 않습니다')
-          const occupied = Object.entries(homes).some(
-            ([k, v]) => k !== homeKey && k.startsWith(JSON.stringify([o.targetRoot, target.rel]).slice(0, -1) + ',') && v.toLowerCase() === folder.toLowerCase(),
-          )
-          if (occupied) folder = safeName(folder + ' [' + actors[0].id + ']')
+          const actors = [...new Map(people.map((p) => [p.id, p])).values()]
+          if (!actors.length || actors.some((p) => !p.originalName && !p.koreanName)) throw new Unclassified('출연자 DB 정보 없음')
+          if (actors.some((p) => !p.koreanName)) throw new Unclassified('한글 배우 이름을 확인할 수 없습니다 (배우 이름 수정 후 다시 계획하세요)')
+          folder = '다수 출연 작품'
+          let singleName = actors[0].koreanName!
+          if (actors.length === 1) {
+            homeKey = JSON.stringify([o.targetRoot, target.rel, actors[0].id])
+            const previous = homes[homeKey]
+            // 항상 ID를 붙인다. 이전 ID 폴더는 이름 수정 후에도 같은 ID의 집으로 유지한다.
+            folder = safeName(safeName(singleName) + ' [' + actors[0].id + ']')
+            if (previous) {
+              if (previous !== safeName(previous)) throw new Error('저장된 배우 폴더 이름이 올바르지 않습니다')
+              const oldName = koreanFolderName(previous.replace(/ \[\d+\]$/, ''))
+              if (oldName) {
+                singleName = oldName
+                folder = safeName(oldName + ' [' + actors[0].id + ']')
+              } else {
+                const old = path.join(target.abs, previous)
+                const st = fs.lstatSync(old, { throwIfNoEntry: false })
+                if (st && (!st.isDirectory() || st.isSymbolicLink() || fs.readdirSync(old).length))
+                  throw new Unclassified('기존 일본어 배우 폴더가 있어 보류합니다 (옮긴 기록을 되돌린 뒤 다시 정리하세요)')
+              }
+            }
+            const occupied = Object.entries(homes).some(
+              ([k, v]) => k !== homeKey && k.startsWith(JSON.stringify([o.targetRoot, target.rel]).slice(0, -1) + ',') && v.toLowerCase() === folder.toLowerCase(),
+            )
+            if (occupied) throw new Unclassified('배우 폴더 ID 충돌')
+          }
+          const label =
+            actors
+              .slice(0, 2)
+              .map((p) => p.koreanName!)
+              .join(' & ') + (actors.length > 2 ? ' 외 ' + (actors.length - 2) + '명' : '')
+          try {
+            name = o.rename ? organizedName(f, actors.length === 1 ? singleName : label) : f.name
+          } catch (e) {
+            throw new Unclassified(e instanceof Error ? e.message : String(e))
+          }
+        } catch (e) {
+          if (!inbox || !(e instanceof Unclassified)) throw e
+          // 데이터가 실제로 없거나 이름을 확정할 수 없는 경우만 격리. IO/DB 예외는 계속 원본 보존.
+          folder = UNCLASSIFIED
+          name = f.name
+          homeKey = undefined
+          note = e.message
         }
-        const place = resolveTarget(ctx, o.targetRoot, path.join(target.rel, folder), q.temp)
-        if (place.notes.some((n) => n.includes('품번 없는 폴더')) || saved(place.abs)) throw new Error('정리 대상 폴더가 보호되어 있습니다')
-        const label =
-          actors
-            .slice(0, 2)
-            .map((p) => p.koreanName!)
-            .join(' & ') + (actors.length > 2 ? ' 외 ' + (actors.length - 2) + '명' : '')
-        const name = o.rename ? organizedName(f, actors.length === 1 ? singleName : label) : f.name
+        const resolvePlace = (dir: string) => {
+          const place = resolveTarget(ctx, o.targetRoot, path.join(target.rel, dir), q.temp)
+          if ((inbox && within(place.abs, source.abs)) || place.notes.some((n) => n.includes('품번 없는 폴더')) || saved(place.abs))
+            throw new Error('정리 대상 폴더가 보호되어 있습니다')
+          return place
+        }
+        let place = resolvePlace(folder)
+        let ownPass = { ...pass, seen: new Map(pass.seen) }
+        let item = planFile(ctx, f.id, place, env, ownPass, null, name)
+        // 동일 이름 충돌은 기존 파일을 덮어쓰지 않고 미분류의 별도 폴더에 원래 이름으로 보관한다.
+        const collision = (reason: string | null) => !!reason && /같은 이름.*(옮깁니다|있습니다)/.test(reason)
+        if (inbox && collision(item.skip)) {
+          note = note ?? '정리 대상 이름 충돌'
+          folder = UNCLASSIFIED
+          name = f.name
+          homeKey = undefined
+          for (let n = 1; n <= 100; n++) {
+            place = resolvePlace(n === 1 ? folder : path.join(folder, '중복 ' + n))
+            ownPass = { ...pass, seen: new Map(pass.seen) }
+            item = planFile(ctx, f.id, place, env, ownPass, null, name)
+            if (!collision(item.skip)) break
+          }
+        }
         row.to = path.join(place.abs, name)
-        const ownPass = { ...pass, seen: new Map(pass.seen) }
-        const item = planFile(ctx, f.id, place, env, ownPass, null, name)
         row.cross = item.cross
         if (item.skip) throw new Error(item.skip)
         if (item.torrent || item.subs.some((s) => s.shared)) throw new Error('토렌트 또는 공유 자막 파일')
@@ -198,7 +252,8 @@ export function planOrganize(ctx: VideoCtx, o: OrganizeOptions, env: MoveEnv, au
           return { src: s.src, size, identity }
         })
         assertNotOpen(abs)
-        if (actors.length === 1) homes[homeKey] = folder
+        if (homeKey) homes[homeKey] = folder
+        if (note) row.note = note
         pass.seen = ownPass.seen
         items.push({ ...item, organized: true, strictIdentity: identity, strictSubs })
         rows.push(row)
