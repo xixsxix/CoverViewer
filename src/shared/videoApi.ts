@@ -89,7 +89,7 @@ export interface VideosApi {
   discardCodeNamePending(entryId: string): Promise<void>
   /** 내 평점(0~4): 파일 이름의 ㅁ 부분만 고친다 (같은 이름 자막도 함께, 이름 바꾼 기록에 남는다) */
   setRating(fileIds: string[], rating: number): Promise<RatingResult>
-  /** 휴지통으로 (작품 탭에서 고른 파일): 같은 이름 자막도 함께 윈도우 휴지통으로 (영구 삭제 없음). 휴지통에 넣지 못하는 파일·재생 중인 파일은 그대로 두고 알린다 */
+  /** 삭제 (작품 탭에서 고른 파일): 로컬은 윈도우 휴지통, 명시 승인된 네트워크는 직접 삭제. 같은 이름 자막도 처리하며 실패한 파일·재생 중인 파일은 그대로 둔다 */
   trash(req: TrashRequest): Promise<TrashResult>
   /** 중복 정리 한 묶음: 남길 파일을 고른 자리에 두고 나머지는 윈도우 휴지통으로 (실패하면 남길 파일을 되돌린다) */
   dedupe(req: DedupeRequest): Promise<DedupeResult>

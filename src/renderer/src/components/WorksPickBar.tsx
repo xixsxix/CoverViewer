@@ -1,6 +1,6 @@
-// 내 영상 › 작품 탭에서 고른 작품을 한꺼번에: 옮기기(옮기기 창), 자막 만들기(AutoSubtitle 대기열), 평점(이름의 ㅁ), 휴지통으로(윈도우 휴지통).
+// 내 영상 › 작품 탭에서 고른 작품을 한꺼번에: 옮기기(옮기기 창), 자막 만들기(AutoSubtitle 대기열), 평점(이름의 ㅁ), 삭제(로컬 휴지통, 네트워크 직접 삭제).
 // 옮기기는 창에서 계획을 보고 한 번 더 묻고, 자막·평점·휴지통은 보내기 전에 묻는다 (qBittorrent 추가 확인은 설정 켬이면).
-// 묻는 글과 고른 것 요약, 휴지통 요청은 worksPick.ts(순수 함수). 휴지통은 main의 videos/trash.ts가 shell.trashItem으로만 보낸다 (영구 삭제 없음).
+// 묻는 글과 고른 것 요약, 휴지통 요청은 worksPick.ts(순수 함수). main의 videos/trash.ts가 로컬 휴지통과 네트워크 직접 삭제를 구분한다.
 import { FEATURES } from '@shared/edition'
 import { useMemo } from 'react'
 import { MAX_RATING } from '@shared/rating'
@@ -121,9 +121,9 @@ export function WorksPickBar({
         onClick={async () => {
           if (await trash(codes)) onClear()
         }}
-        title="고른 작품의 파일을 같은 이름 자막과 함께 윈도우 휴지통으로 보냅니다 (영구 삭제 없음, 윈도우 휴지통에서 되살림). 보내기 전에 한 번 더 묻습니다"
+        title="고른 영상과 자막을 삭제합니다 (로컬은 휴지통, NAS·네트워크는 바로 삭제). 실행 전에 확인합니다."
       >
-        <Icon name="trash" size={14} /> {trashBusy ? '보내는 중…' : '휴지통으로'}
+        <Icon name="trash" size={14} /> {trashBusy ? '삭제 중…' : '삭제'}
       </button>
     </div>
   )

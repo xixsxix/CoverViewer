@@ -79,7 +79,7 @@ export function videoHandlers(svc: VideoService, win: () => BrowserWindow | null
       if (!Number.isInteger(n) || n < 0 || n > 4) throw new Error('평점은 0~4입니다')
       return svc.setRating(strList(fileIds, 500), n)
     },
-    // 휴지통으로 (작품 탭에서 고른 것): 화면에서 확인 글을 보이고 한 번 더 물은 뒤에만 부른다. 윈도우 휴지통으로만 (영구 삭제 없음).
+    // 휴지통으로 (작품 탭에서 고른 것): 화면에서 확인 글을 보이고 한 번 더 물은 뒤에만 부른다. 로컬 휴지통 또는 확인된 네트워크 직접 삭제.
     // 화면이 보낸 요청은 trashRequestFrom이 다시 확인한다 (파일 번호는 글자로, 개수를 넘으면 자르지 않고 거절)
     trash: (req) => svc.trash(trashRequestFrom(req), (p) => shell.trashItem(p)),
     // 중복 정리: 화면에서 계획을 보여 주고 한 번 더 물은 뒤에만 부른다. 지우는 것은 윈도우 휴지통으로만.

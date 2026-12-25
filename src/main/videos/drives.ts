@@ -43,3 +43,38 @@ export function driveLabel(p: string): Promise<string | null> {
     )
   })
 }
+
+/** Windows가 네트워크 드라이브라고 확인한 경우에만 직접 삭제를 허용한다. */
+export type NetworkDriveCheck = (p: string) => Promise<boolean>
+
+function windowsDriveType(letter: string): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', `([System.IO.DriveInfo]::new('${letter}:\\')).DriveType.ToString()`],
+      { timeout: 8000, windowsHide: true, encoding: 'utf8' },
+      (err, out) => resolve(err ? '' : out.trim()),
+    )
+  })
+}
+
+/** 작업마다 새 판정을 만들고, 같은 드라이브의 조회 결과만 작업 중 재사용한다. 오류나 알 수 없는 경로는 휴지통으로만 처리한다. */
+export function networkDriveChecker(platform = process.platform, lookup = windowsDriveType): NetworkDriveCheck {
+  const types = new Map<string, Promise<boolean>>()
+  return async (p) => {
+    if (platform !== 'win32') return false
+    // UNC 및 확장 UNC 경로. 장치 경로(\\.\, \\?\C:\)는 제외한다.
+    if (/^\\\\(?:\?\\UNC\\|(?=[^?.\\]))[^\\]+\\[^\\]+/i.test(p)) return true
+    const letter = /^(?:\\\\\?\\)?([a-z]):[\\/]/i.exec(p)?.[1].toUpperCase()
+    if (!letter) return false
+    if (!types.has(letter))
+      types.set(
+        letter,
+        lookup(letter).then(
+          (t) => t === 'Network',
+          () => false,
+        ),
+      )
+    return types.get(letter)!
+  }
+}

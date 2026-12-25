@@ -376,9 +376,11 @@ export const MAX_TRASH = 500
 
 /**
  * 휴지통으로 보내기 (작품 탭에서 고른 작품의 파일). 화면이 확인 글을 보이고 한 번 더 물은 뒤에만 보낸다.
- * 윈도우 휴지통으로만 보낸다 (영구 삭제 없음, 되살리기는 윈도우 휴지통에서). 같은 이름 자막도 함께 간다.
+ * 로컬은 윈도우 휴지통, 확인한 네트워크 드라이브는 직접 삭제한다. 같은 이름 자막도 함께 처리한다.
  */
 export interface TrashRequest {
+  /** 네트워크 드라이브의 직접 삭제를 명시적으로 확인했다. */
+  networkDeleteOk?: boolean
   /** 화면에서 확인한 파일 (그 밖의 파일은 보내지 않는다) */
   ids: string[]
   /** qBittorrent 저장 폴더의 파일도 보낸다 (추가 확인한 때. 설정 끔의 생략은 main이 직접 판단) */
@@ -386,7 +388,10 @@ export interface TrashRequest {
 }
 
 export interface TrashResult {
-  /** 휴지통으로 보낸 영상 수 */
+  /** 직접 삭제한 영상/자막 수 (trashed/subs에 포함). */
+  deleted?: number
+  deletedSubs?: number
+  /** 휴지통 또는 직접 삭제로 제거한 영상 수 */
   trashed: number
   /** 함께 보낸 자막 수 */
   subs: number

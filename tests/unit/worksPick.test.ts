@@ -90,7 +90,7 @@ describe('작품 탭·표지 카드의 같은 휴지통 확인 흐름', () => {
     expect(text).toContain('고른 작품 1편의 파일 3개')
     expect(text).toContain('시험 폴더 2개 · 시험 백업 폴더 1개')
     expect(text).toContain('파일이 여러 벌이라 모두 보냅니다')
-    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id, backup.id], torrentOk: false })
+    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id, backup.id], torrentOk: false, networkDeleteOk: true })
     expect(deps.toast).toHaveBeenCalledExactlyOnceWith(trashSummary({ trashed: 1, subs: 0, failed: [], warnings: [] }))
   })
 
@@ -136,7 +136,7 @@ describe('작품 탭·표지 카드의 같은 휴지통 확인 흐름', () => {
     expect(deps.trash).not.toHaveBeenCalled()
     controller.answer(controller.getSnapshot()!.id, true)
     expect(await pending).toBe(true)
-    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id, b.id], torrentOk: true })
+    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id, b.id], torrentOk: true, networkDeleteOk: true })
   })
 
   it('확인 응답이 정확히 true가 아니면 요청하지 않는다', async () => {
@@ -165,7 +165,7 @@ describe('작품 탭·표지 카드의 같은 휴지통 확인 흐름', () => {
     const deps = setup(true, true)
     expect(await runTrashPick(['SSIS-002'], owned, roots, isOnline, deps)).toBe(true)
     expect(deps.confirm).toHaveBeenCalledTimes(2)
-    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [b.id], torrentOk: true })
+    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [b.id], torrentOk: true, networkDeleteOk: true })
   })
 
   it('토렌트 파일만 있을 때 추가 확인을 취소하면 빈 요청을 보내지 않는다', async () => {
@@ -191,7 +191,7 @@ describe('작품 탭·표지 카드의 같은 휴지통 확인 흐름', () => {
     expect(text).toContain('파일이 여러 벌이라 모두 보냅니다')
     expect(text).not.toContain('다음에 한 번 더 묻습니다')
     // UI는 생략을 확인 승인으로 보내지 않는다. main이 자기 설정으로 판단한다.
-    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [b.id, backup.id], torrentOk: false })
+    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [b.id, backup.id], torrentOk: false, networkDeleteOk: true })
   })
 
   it('설정 끔이어도 원래 확인 취소는 토렌트 파일을 포함해 아무것도 보내지 않는다', async () => {
@@ -228,7 +228,7 @@ describe('작품 탭·표지 카드의 같은 휴지통 확인 흐름', () => {
     const deps = setup(true)
     expect(await runTrashPick(['SSIS-001', 'SSIS-003', 'SSIS-004'], owned, roots, isOnline, deps)).toBe(true)
     expect(deps.confirm.mock.calls[0][0]).toContain('연결 안 된 드라이브의 파일 1개와 DVD 폴더 1개는 그대로 둡니다')
-    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id], torrentOk: false })
+    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id], torrentOk: false, networkDeleteOk: true })
   })
 
   it('확인 중 목록이 바뀌어도 확인 전에 모은 파일 번호만 보낸다', async () => {
@@ -239,14 +239,14 @@ describe('작품 탭·표지 카드의 같은 휴지통 확인 흐름', () => {
       return true
     })
     expect(await runTrashPick(['SSIS-001'], lots, roots, isOnline, deps)).toBe(true)
-    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id], torrentOk: false })
+    expect(deps.trash).toHaveBeenCalledExactlyOnceWith({ ids: [a1.id, a2.id], torrentOk: false, networkDeleteOk: true })
   })
 
   it('실패하면 오류를 알리고 고르기 풀기용 성공을 돌려주지 않는다', async () => {
     const deps = setup(true)
     deps.trash.mockRejectedValue(new Error('옮기는 중입니다'))
     expect(await runTrashPick(['SSIS-001'], owned, roots, isOnline, deps)).toBe(false)
-    expect(deps.toast).toHaveBeenCalledExactlyOnceWith('휴지통으로 보내지 못했습니다: 옮기는 중입니다')
+    expect(deps.toast).toHaveBeenCalledExactlyOnceWith('삭제하지 못했습니다: 옮기는 중입니다')
   })
 })
 
@@ -324,7 +324,7 @@ describe('휴지통으로', () => {
     })
     const text = trashPickText(pickSummary(codes, lots, isOnline), spread, roots).split('\n')
     expect(text.slice(0, 4)).toEqual([
-      '고른 작품 3편의 파일 5개 (45 B)를 윈도우 휴지통으로 보낼까요?',
+      '고른 작품 3편의 파일 5개 (45 B)를 삭제할까요?',
       '보낼 작품: ABP-001, ABP-002, ABP-003',
       '영상 폴더별 파일: My Book (E:) 4개 · Elements (F:) 1개',
       '주의: 작품 2편은 파일이 여러 벌이라 모두 보냅니다 (그중 1편은 다른 영상 폴더에도 있습니다: ABP-002). 다른 드라이브의 백업본이나 화질이 다른 판을 남기려면 취소하고 중복 탭에서 정리하세요.',
@@ -339,12 +339,12 @@ describe('휴지통으로', () => {
   it('묻는 글: 보낼 파일 수·크기와 품번, 영상 폴더별 수, 영구 삭제 없음·되살리기, 못 넣는 파일은 그대로, 그대로 두는 것, 토렌트는 다음에 묻는다', () => {
     expect(trashPickText(pickSummary(all, owned, isOnline), trashSpread(all, owned, isOnline), roots)).toBe(
       [
-        '고른 작품 4편의 파일 3개 (600 B)를 윈도우 휴지통으로 보낼까요?',
+        '고른 작품 4편의 파일 3개 (600 B)를 삭제할까요?',
         '보낼 작품: SSIS-001, SSIS-002',
         '영상 폴더별 파일: My Book (E:) 3개',
         '',
-        '· 같은 이름 자막도 함께 보냅니다. 영구 삭제는 하지 않습니다: 되살리려면 윈도우 휴지통에서 복원하세요 (원래 경로는 data\\logs\\videos.log에 남습니다).',
-        '· 휴지통에 넣지 못하는 파일(휴지통보다 큰 파일, 휴지통이 없는 드라이브)과 재생 중인 파일은 지우지 않고 그대로 둡니다.',
+        '· 같은 이름 자막도 함께 처리합니다. 로컬은 윈도우 휴지통, NAS·네트워크 드라이브는 바로 삭제합니다 (복원 보장 없음, 원래 경로는 data\\logs\\videos.log에 남습니다).',
+        '· 로컬 휴지통에 넣지 못하는 파일 및 재생 중인 파일은 그대로 둡니다.',
         '· 연결 안 된 드라이브의 파일 1개와 DVD 폴더 1개는 그대로 둡니다.',
         '· qBittorrent 저장 폴더의 파일 1개는 다음에 한 번 더 묻습니다.',
       ].join('\n'),
@@ -360,7 +360,7 @@ describe('휴지통으로', () => {
 
   it('토렌트 폴더 파일을 한 번 더 묻는 글', () => {
     expect(trashTorrentText(2)).toBe(
-      '고른 파일 중 2개는 qBittorrent 저장 폴더에 있습니다. 휴지통으로 보내면 qBittorrent의 공유(시드)가 끊기고 "파일 없음" 오류가 납니다.\n\n그 파일들도 휴지통으로 보낼까요? (취소하면 이번 작업 전체를 중단합니다)',
+      '고른 파일 중 2개는 qBittorrent 저장 폴더에 있습니다. 삭제하면 qBittorrent의 공유(시드)가 끊기고 "파일 없음" 오류가 납니다.\n\n그 파일들도 삭제할까요? (취소하면 이번 작업 전체를 중단합니다)',
     )
   })
 
@@ -368,6 +368,12 @@ describe('휴지통으로', () => {
     expect(trashRequest(all, owned, isOnline, false)).toStrictEqual({ ids: [a1.id, a2.id], torrentOk: false })
     expect(trashRequest(all, owned, isOnline, true)).toStrictEqual({ ids: [a1.id, a2.id, b.id], torrentOk: true })
     expect(trashRequest(['SSIS-003', 'SSIS-004'], owned, isOnline, true)).toStrictEqual({ ids: [], torrentOk: true })
+  })
+
+  it('네트워크 삭제와 로컬 휴지통 결과를 구분한다', () => {
+    expect(trashSummary({ trashed: 3, subs: 2, deleted: 2, deletedSubs: 1, failed: [], warnings: [] })).toBe(
+      '휴지통으로 보냈습니다: 영상 1개, 자막 1개 (윈도우 휴지통에서 되살릴 수 있습니다) · 네트워크 직접 삭제: 영상 2개, 자막 1개 (복원 보장 없음)',
+    )
   })
 
   it('알림: 보낸 수, 그대로 둔 것과 까닭, 알릴 것 (첫 것과 나머지 수)', () => {
@@ -385,8 +391,6 @@ describe('휴지통으로', () => {
     ).toBe(
       '휴지통으로 보냈습니다: 영상 1개 (윈도우 휴지통에서 되살릴 수 있습니다) · 그대로 둔 것 2개: A.mp4 — 휴지통에 넣지 못해 그대로 두었습니다 외 1개 · 자막 C.srt은(는) 남겼습니다',
     )
-    expect(trashSummary({ trashed: 0, subs: 0, failed: [{ name: 'A.mp4', reason: '재생 중' }], warnings: [] })).toBe(
-      '휴지통으로 보낸 파일이 없습니다 · 그대로 둔 것 1개: A.mp4 — 재생 중',
-    )
+    expect(trashSummary({ trashed: 0, subs: 0, failed: [{ name: 'A.mp4', reason: '재생 중' }], warnings: [] })).toBe('삭제된 파일이 없습니다 · 그대로 둔 것 1개: A.mp4 — 재생 중')
   })
 })

@@ -1,4 +1,4 @@
-// 휴지통으로 (작품 탭에서 고른 것, main의 videos/trash.ts): 윈도우 휴지통으로만 보내고(영구 삭제 없음) 자막도 함께,
+// 휴지통으로 (작품 탭에서 고른 것, main의 videos/trash.ts): 로컬 휴지통/승인된 네트워크 직접 삭제 및 자막도 함께,
 // 휴지통에 넣지 못하는 파일·재생 중인 파일은 그대로 두고 알리며, qBittorrent 저장 폴더의 파일은 화면에서 함께 보내기로 한 때만,
 // 원래 경로는 videos.log에, 목록·영상 정보·썸네일 기록은 바로 정리한다. 휴지통은 가짜(fakeTrash)이고 가짜 파일은 tests/.tmp에만 만든다.
 import fs from 'node:fs'
@@ -413,12 +413,97 @@ describe('함께 쓰는 자막과 실패 순서', () => {
   })
 })
 
+describe('네트워크 직접 삭제', () => {
+  it('확인된 네트워크 영상과 자막만 직접 삭제, 다른 파일은 보존한다', async () => {
+    const t = await setup('trash-network', (lib) => {
+      touch(lib, 'A/SSIS-001.mp4', 8)
+      touch(lib, 'A/SSIS-001.ko.srt', 2)
+      touch(lib, 'B/SSIS-002.mp4', 9)
+    })
+    try {
+      const a = t.at('A/SSIS-001.mp4')
+      const b = t.at('B/SSIS-002.mp4')
+      const bin = fakeTrash(t.dir)
+      const direct = async (p: string) => p.includes(path.sep + 'A' + path.sep)
+      const r = await t.svc.trash({ ids: [a.id, b.id], networkDeleteOk: true }, bin.trashItem, direct)
+      expect(r).toEqual({ trashed: 2, subs: 1, deleted: 1, deletedSubs: 1, failed: [], warnings: [] })
+      expect(ls(path.join(t.lib, 'A'))).toEqual([])
+      expect(bin.sent).toEqual([path.join(t.lib, R('B/SSIS-002.mp4'))])
+      expect(t.files()).toHaveLength(0)
+      expect(videosLog(t)).toContain('네트워크 직접 삭제: ' + path.join(t.lib, R('A/SSIS-001.mp4')))
+    } finally {
+      await t.close()
+    }
+  })
+
+  it.each([false, true])('명시 승인 또는 네트워크 판정이 없으면 휴지통 실패에도 직접 삭제하지 않는다 (승인=%s)', async (approved) => {
+    const t = await setup('trash-network-no-fallback', (lib) => {
+      touch(lib, 'SSIS-001.mp4', 8)
+      touch(lib, 'SSIS-001.srt', 2)
+    })
+    try {
+      const shellTrash = vi.fn(async () => {
+        throw new Error('no recycle bin')
+      })
+      const r = await t.svc.trash({ ids: [t.at('SSIS-001.mp4').id], networkDeleteOk: approved }, shellTrash, async () => !approved)
+      expect(r.trashed).toBe(0)
+      expect(r.failed).toHaveLength(1)
+      expect(shellTrash).toHaveBeenCalledTimes(1)
+      expect(ls(t.lib)).toEqual(['SSIS-001.mp4', 'SSIS-001.srt'])
+    } finally {
+      await t.close()
+    }
+  })
+
+  it('네트워크 영상 삭제 실패 시 자막 및 목록을 보존한다', async () => {
+    const t = await setup('trash-network-fail', (lib) => {
+      touch(lib, 'SSIS-001.mp4', 8)
+      touch(lib, 'SSIS-001.srt', 2)
+    })
+    try {
+      const a = t.at('SSIS-001.mp4')
+      const orig = fs.unlinkSync.bind(fs)
+      vi.spyOn(fs, 'unlinkSync').mockImplementation((p) => {
+        if (String(p) === path.join(t.lib, 'SSIS-001.mp4')) throw new Error('access denied')
+        orig(p)
+      })
+      const shellTrash = vi.fn(async () => {})
+      const r = await t.svc.trash({ ids: [a.id], networkDeleteOk: true }, shellTrash, async () => true)
+      expect(r.trashed).toBe(0)
+      expect(r.failed[0].reason).toContain('네트워크 직접 삭제 실패')
+      expect(shellTrash).not.toHaveBeenCalled()
+      expect(ls(t.lib)).toEqual(['SSIS-001.mp4', 'SSIS-001.srt'])
+      expect(t.files().map((f) => f.id)).toContain(a.id)
+    } finally {
+      vi.restoreAllMocks()
+      await t.close()
+    }
+  })
+
+  it('공유 자막은 함께 쓰는 영상이 남아 있으면 직접 삭제하지 않는다', async () => {
+    const t = await setup('trash-network-shared', (lib) => {
+      touch(lib, 'SSIS-001.mp4', 8)
+      touch(lib, 'SSIS-001.mkv', 9)
+      touch(lib, 'SSIS-001.srt', 2)
+    })
+    try {
+      const r = await t.svc.trash({ ids: [t.at('SSIS-001.mp4').id], networkDeleteOk: true }, vi.fn(), async () => true)
+      expect(r).toMatchObject({ trashed: 1, deleted: 1, subs: 0 })
+      expect(ls(t.lib)).toEqual(['SSIS-001.mkv', 'SSIS-001.srt'])
+    } finally {
+      await t.close()
+    }
+  })
+})
+
 describe('휴지통 요청 다시 확인', () => {
   it('파일 번호 모양(12자리 16진수)만 남기고, 함께 보내기는 true일 때만, 너무 많으면 자르지 않고 거절한다', () => {
     const id = fileId('r1', 'SSIS-001.mp4')
     expect(id).toMatch(/^[0-9a-f]{12}$/)
     expect(trashRequestFrom({ ids: [id, 'a', 3, '0123456789AB', `${id}0`, '../x'], torrentOk: 'yes' })).toEqual({ ids: [id], torrentOk: false })
     expect(trashRequestFrom({ ids: [id], torrentOk: true })).toEqual({ ids: [id], torrentOk: true })
+    expect(trashRequestFrom({ ids: [id], networkDeleteOk: true })).toEqual({ ids: [id], torrentOk: false, networkDeleteOk: true })
+    expect(trashRequestFrom({ ids: [id], networkDeleteOk: 'true' })).toEqual({ ids: [id], torrentOk: false })
     expect(trashRequestFrom(null)).toEqual({ ids: [], torrentOk: false })
     expect(trashRequestFrom({ ids: 'a' })).toEqual({ ids: [], torrentOk: false })
     // 개수는 거르기 전에 센다 (모양이 틀린 것이 섞여도 넘으면 거절)

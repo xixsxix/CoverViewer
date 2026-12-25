@@ -1,6 +1,6 @@
 // 내 영상 › 작품 탭에서 여러 작품 고르기 (Ctrl+클릭, "고르기"를 켜면 그냥 클릭): 고른 작품과 그 파일, 요약, 한꺼번에 평점·휴지통 전에 묻는 글과 요청.
 // 고른 작품으로 하는 일: 옮기기는 옮기기 창(MoveDialog → main의 videos/move.ts), 자막 만들기는 AutoSubtitle 대기열(videos/subtitles.ts),
-// 평점은 이름의 ㅁ 부분 바꾸기(videos/rating.ts), 휴지통은 윈도우 휴지통으로만(videos/trash.ts, 영구 삭제 없음).
+// 평점은 이름의 ㅁ 부분 바꾸기(videos/rating.ts), 휴지통은 로컬 휴지통 및 네트워크 직접 삭제(videos/trash.ts).
 // 이 파일은 window.api를 읽지 않는 순수 함수라 단위 테스트가 직접 부른다.
 import { MAX_TRASH, type TrashRequest, type TrashResult, type VideoFile, type VideoRootInfo } from '@shared/videoTypes'
 import { errMsg, formatBytes } from './util'
@@ -88,7 +88,7 @@ export function ratePickText(s: PickSummary, rating: number, qbitConfirm = true)
   return lines.join('\n')
 }
 
-// ---------- 휴지통으로 (main의 videos/trash.ts: 윈도우 휴지통만, 영구 삭제 없음) ----------
+// ---------- 휴지통으로 (main의 videos/trash.ts: 로컬 휴지통, 네트워크 직접 삭제) ----------
 
 /** 확인 글에 이름을 보일 작품 수 (나머지는 "외 n편") */
 const TRASH_NAMES = 10
@@ -138,7 +138,7 @@ const codeList = (codes: readonly string[]) => codes.slice(0, TRASH_NAMES).join(
 /** 휴지통으로 보내기 전에 묻는 글. spread: 보낼 파일의 모양(trashSpread), roots: 영상 폴더 이름 */
 export function trashPickText(s: PickSummary, spread: TrashSpread, roots: Map<string, VideoRootInfo>, qbitConfirm = true): string {
   const lines = [
-    `고른 작품 ${s.works.toLocaleString()}편의 파일 ${s.usable.toLocaleString()}개 (${formatBytes(s.usableBytes)})를 윈도우 휴지통으로 보낼까요?`,
+    `고른 작품 ${s.works.toLocaleString()}편의 파일 ${s.usable.toLocaleString()}개 (${formatBytes(s.usableBytes)})를 삭제할까요?`,
     `보낼 작품: ${codeList(spread.names)}`,
     `영상 폴더별 파일: ${spread.byRoot.map((r) => `${roots.get(r.root)?.label ?? '?'} ${r.files.toLocaleString()}개`).join(' · ')}`,
   ]
@@ -150,8 +150,8 @@ export function trashPickText(s: PickSummary, spread: TrashSpread, roots: Map<st
   }
   lines.push(
     '',
-    '· 같은 이름 자막도 함께 보냅니다. 영구 삭제는 하지 않습니다: 되살리려면 윈도우 휴지통에서 복원하세요 (원래 경로는 data\\logs\\videos.log에 남습니다).',
-    '· 휴지통에 넣지 못하는 파일(휴지통보다 큰 파일, 휴지통이 없는 드라이브)과 재생 중인 파일은 지우지 않고 그대로 둡니다.',
+    '· 같은 이름 자막도 함께 처리합니다. 로컬은 윈도우 휴지통, NAS·네트워크 드라이브는 바로 삭제합니다 (복원 보장 없음, 원래 경로는 data\\logs\\videos.log에 남습니다).',
+    '· 로컬 휴지통에 넣지 못하는 파일 및 재생 중인 파일은 그대로 둡니다.',
   )
   const left = leftText(s)
   if (left) lines.push(`· ${left}는 그대로 둡니다.`)
@@ -162,9 +162,9 @@ export function trashPickText(s: PickSummary, spread: TrashSpread, roots: Map<st
 /** qBittorrent 저장 폴더의 파일도 보낼지 한 번 더 묻는 글 */
 export function trashTorrentText(n: number): string {
   return [
-    `고른 파일 중 ${n}개는 qBittorrent 저장 폴더에 있습니다. 휴지통으로 보내면 qBittorrent의 공유(시드)가 끊기고 "파일 없음" 오류가 납니다.`,
+    `고른 파일 중 ${n}개는 qBittorrent 저장 폴더에 있습니다. 삭제하면 qBittorrent의 공유(시드)가 끊기고 "파일 없음" 오류가 납니다.`,
     '',
-    '그 파일들도 휴지통으로 보낼까요? (취소하면 이번 작업 전체를 중단합니다)',
+    '그 파일들도 삭제할까요? (취소하면 이번 작업 전체를 중단합니다)',
   ].join('\n')
 }
 
@@ -205,19 +205,22 @@ export async function runTrashPick(
     return false
   }
   try {
-    deps.toast(trashSummary(await deps.trash(req)))
+    deps.toast(trashSummary(await deps.trash({ ...req, networkDeleteOk: true })))
     return true
   } catch (e) {
-    deps.toast(`휴지통으로 보내지 못했습니다: ${errMsg(e)}`)
+    deps.toast(`삭제하지 못했습니다: ${errMsg(e)}`)
     return false
   }
 }
 
 /** 휴지통으로 보낸 뒤의 알림 */
 export function trashSummary(r: TrashResult): string {
-  const parts = [
-    r.trashed ? `휴지통으로 보냈습니다: 영상 ${r.trashed}개${r.subs ? `, 자막 ${r.subs}개` : ''} (윈도우 휴지통에서 되살릴 수 있습니다)` : '휴지통으로 보낸 파일이 없습니다',
-  ]
+  const parts: string[] = []
+  const recycled = r.trashed - (r.deleted ?? 0)
+  const recycledSubs = r.subs - (r.deletedSubs ?? 0)
+  if (recycled) parts.push(`휴지통으로 보냈습니다: 영상 ${recycled}개${recycledSubs ? `, 자막 ${recycledSubs}개` : ''} (윈도우 휴지통에서 되살릴 수 있습니다)`)
+  if (r.deleted) parts.push(`네트워크 직접 삭제: 영상 ${r.deleted}개${r.deletedSubs ? `, 자막 ${r.deletedSubs}개` : ''} (복원 보장 없음)`)
+  if (!parts.length) parts.push('삭제된 파일이 없습니다')
   if (r.failed.length) parts.push(`그대로 둔 것 ${r.failed.length}개: ${r.failed[0].name} — ${r.failed[0].reason}${r.failed.length > 1 ? ` 외 ${r.failed.length - 1}개` : ''}`)
   if (r.warnings.length) parts.push(`${r.warnings[0]}${r.warnings.length > 1 ? ` 외 ${r.warnings.length - 1}개` : ''}`)
   return parts.join(' · ')

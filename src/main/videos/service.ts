@@ -99,6 +99,7 @@ import { autoSubtitleInfo, makeSubtitles, type AutoSubtitleDeps } from './subtit
 import { SubtitleHistory } from './subtitleHistory'
 import { findFfmpeg } from './thumbs'
 import { trashBusy, trashFiles, type TrashItem } from './trash'
+import type { NetworkDriveCheck } from './drives'
 
 export interface VideoServiceDeps {
   /** 경로를 잃은 손상 기록 등 앱을 켤 때 알릴 것 */
@@ -629,12 +630,12 @@ export class VideoService {
 
   // ---------- 휴지통으로 (trash) ----------
 
-  /** 작품 탭에서 고른 파일을 같은 이름 자막과 함께 윈도우 휴지통으로 (trashItem만, 영구 삭제 없음). 못 보낸 파일은 그대로 두고 까닭을 돌려준다 */
-  async trash(req: TrashRequest, trashItem: TrashItem): Promise<TrashResult> {
+  /** 작품 탭에서 고른 파일을 같은 이름 자막과 함께 삭제 (로컬 휴지통, 확인된 네트워크는 직접 삭제). 못 보낸 파일은 그대로 두고 까닭을 돌려준다 */
+  async trash(req: TrashRequest, trashItem: TrashItem, isNetwork?: NetworkDriveCheck): Promise<TrashResult> {
     assertFilesFree('trash')
     const env = this.moveEnv()
     const confirmed = this.deps.qbitConfirm?.() === false ? { ...req, torrentOk: true } : req
-    return trashFiles(this.ctx, confirmed, trashItem, { qbit: env.qbit(), volume: env.fs.volume, log: (line) => this.log(line) })
+    return trashFiles(this.ctx, confirmed, trashItem, { qbit: env.qbit(), volume: env.fs.volume, log: (line) => this.log(line), isNetwork })
   }
 
   // ---------- 중복 정리 (dedupe) ----------

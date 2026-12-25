@@ -195,8 +195,8 @@ export const CoverCard = memo(function CoverCard({
         {mine && (
           <button
             className="icon-btn card-trash"
-            title={trashBusy ? '휴지통으로 보내는 중…' : `${item.code}의 내 영상 파일을 휴지통으로 (보낼 파일을 확인합니다)`}
-            aria-label={`${item.code} 내 영상 휴지통으로`}
+            title={trashBusy ? '삭제하는 중…' : `${item.code}의 내 영상 파일 삭제 (선택한 파일 확인)`}
+            aria-label={`${item.code} 내 영상 삭제`}
             disabled={trashBusy}
             onClick={(e) => {
               e.stopPropagation()
